@@ -11,10 +11,10 @@
 
 var CashFlowModule = {
   // พจนานุกรมแปลงชื่อเก่า -> ชื่อพอร์ตมาตรฐาน 14 พอร์ต
+  // 'INOVESTX ROBO' ไม่อยู่ในรายการนี้: ผู้ใช้ต้องการให้หมวด ROBO เป็นพอร์ตแยกจาก INVX FUND
   portfolioNameMap: {
     'หุ้นไทย BLS': 'BLS',
     'หุ้นไทย': 'BLS',
-    'INOVESTX ROBO': 'INVX FUND',
     'INOVESTX FUND': 'INVX FUND',
     'INOVESTX RMF': 'INVX RMF',
     'Finnomina': 'Finnomena'
