@@ -263,7 +263,7 @@ var SecuritiesModule = {
       <div class="pf-glass" style="padding: 22px 24px 30px;">
         <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px;">
           <div>
-            <div style="font-size: 20px; font-weight: 800; color: var(--txt-strong);">ราคา & NAV จากฐานข้อมูล</div>
+            <div style="font-size: 20px; font-weight: 800; color: var(--txt-strong);">ทะเบียนทั้งตลาด · ขอประวัติ</div>
             <div style="font-size: 12.5px; color: var(--txt-muted); margin-top: 4px;">
               อ่านจากตาราง <span style="color: var(--txt-soft);">prices_daily · fund_nav_history · fund_details</span>
               ${latestFetch ? `· ดึงข้อมูลล่าสุด ${this.escape(new Date(latestFetch).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' }))}` : ''}
