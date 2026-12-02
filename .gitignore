@@ -1,0 +1,9 @@
+# ข้อมูลการเงินและเอกสารส่วนตัว — ห้ามขึ้น repo
+FamilyFinance_*.json
+wealthport-backup-*.json
+web_data_backup.json
+Transactions_*.csv
+NT_PaySlip_*.pdf
+ai/
+sql/security_universe.sql
+แผนสร้างฐานข้อมูล*.docx
