@@ -20,19 +20,25 @@ comment on table public.history_requests is
 
 alter table public.history_requests enable row level security;
 
--- หน้าเว็บ (anon key) ขอได้เฉพาะคิว pending เท่านั้น — ปิดทางแก้สถานะ/ยัดคิวปลอม
-create policy "anon ขอประวัติได้ (pending เท่านั้น)"
-  on public.history_requests for insert to anon
+-- policy ต้องครอบทั้ง anon (ผู้ใช้ไม่ล็อกอิน) และ authenticated (ล็อกอินแล้ว —
+-- บทบาทคนละตัวกัน: ถ้าให้แค่ anon คนที่ล็อกอินจะไม่มี policy ไหน cover เลย แล้วโดน 403)
+
+-- หน้าเว็บขอได้เฉพาะคิว pending เท่านั้น — ปิดทางแก้สถานะ/ยัดคิวปลอม
+drop policy if exists "anon ขอประวัติได้ (pending เท่านั้น)" on public.history_requests;
+create policy "ทุกคนขอประวัติได้ (pending เท่านั้น)"
+  on public.history_requests for insert to anon, authenticated
   with check (status = 'pending');
 
 -- อ่านสถานะคิวได้ (ใช้แสดงป้าย อยู่ในคิว/ล้มเหลว ที่หน้าเว็บ)
-create policy "anon อ่านคิวได้"
-  on public.history_requests for select to anon
+drop policy if exists "anon อ่านคิวได้" on public.history_requests;
+create policy "ทุกคนอ่านคิวได้"
+  on public.history_requests for select to anon, authenticated
   using (true);
 
 -- ขอใหม่ได้เฉพาะคิวที่ล้มเหลว (กลับมาเป็น pending) — คิว done/pending แก้ไม่ได้
-create policy "anon ขอใหม่ได้เฉพาะคิวที่ล้มเหลว"
-  on public.history_requests for update to anon
+drop policy if exists "anon ขอใหม่ได้เฉพาะคิวที่ล้มเหลว" on public.history_requests;
+create policy "ทุกคนขอใหม่ได้เฉพาะคิวที่ล้มเหลว"
+  on public.history_requests for update to anon, authenticated
   using (status = 'failed')
   with check (status = 'pending');
 
