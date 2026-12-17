@@ -39,6 +39,11 @@ var SettingsModule = {
       'ออมทรัพย์ สอท', 'INOVESTX RMF', 'INOVESTX ROBO', 'K+', 
       'กองทุนสำรองเลี้ยงชีพ', 'Finnomina', 'ทุนเรือนหุ้น สอท', 
       'SCB Click', 'DIME DAD', 'หุ้นไทย BLS', 'BLS'
+    ],
+    // หมวดระบบของประเภทธุรกรรม "โอนระหว่างบัญชี" — ไม่มีแท็บในหน้าตั้งค่า
+    // แต่ต้องอยู่ในชุดบันทึก ไม่งั้นบันทึกหมวดครั้งใดกลุ่มนี้จะหายจากข้อมูลร่วม
+    'โอนระหว่างบัญชี': [
+      'โอนเงิน', 'โอนย้ายสภาพคล่อง', 'เติมเงินเป๋าตัง', 'จ่ายบัตรเครดิต'
     ]
   },
 
@@ -101,12 +106,18 @@ var SettingsModule = {
   },
 
   getCategories() {
+    let cats = null;
     try {
       const data = localStorage.getItem(this.getCategoriesStorageKey());
-      if (data) return JSON.parse(data);
+      if (data) cats = JSON.parse(data);
     } catch(e) {}
-    // ข้อมูลร่วมของบ้าน: ใช้ชุดเริ่มต้นของบ้านเท่านั้น (ชุดสมาชิกจะทำให้ทับข้อมูลทั้งบ้านตอนบันทึก)
-    return JSON.parse(JSON.stringify(this.defaultAdminCategories));
+    // ข้อมูลร่วม: ใช้ชุดเริ่มต้นของบ้านเท่านั้น (ชุดสมาชิกจะทำให้ทับข้อมูลทั้งบ้านตอนบันทึก)
+    if (!cats) cats = JSON.parse(JSON.stringify(this.defaultAdminCategories));
+    // แก้ข้อมูลเดิมที่บันทึกไว้ก่อนมีกลุ่มโอนระหว่างบัญชี — บันทึกครั้งถัดไปจะพากลุ่มกลับไปด้วย
+    if (!Array.isArray(cats['โอนระหว่างบัญชี']) || cats['โอนระหว่างบัญชี'].length === 0) {
+      cats['โอนระหว่างบัญชี'] = [...this.defaultAdminCategories['โอนระหว่างบัญชี']];
+    }
+    return cats;
   },
 
   saveCategories(cats) {

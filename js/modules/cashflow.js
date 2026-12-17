@@ -396,6 +396,7 @@ var CashFlowModule = {
   },
 
   getSystemCategories() {
+    let cats = null;
     try {
       const rawAdmin = localStorage.getItem('family-finance:categories:v1');
       if (rawAdmin) {
@@ -406,14 +407,20 @@ var CashFlowModule = {
           if (parsed['เงินออมและลงทุน'].includes('test')) {
             parsed['เงินออมและลงทุน'] = parsed['เงินออมและลงทุน'].filter(c => c !== 'test');
           }
-          return parsed;
+          cats = parsed;
         }
       }
     } catch (e) {
       console.warn('Error reading categories in cashflow:', e);
     }
 
-    return this.fallbackCategories;
+    if (!cats) cats = JSON.parse(JSON.stringify(this.fallbackCategories));
+    // กลุ่ม "โอนระหว่างบัญชี" เป็นหมวดระบบ ไม่มีในหน้าตั้งค่า — ข้อมูลร่วมที่ sync มาจาก
+    // บัญชีที่เคยบันทึกหมวดจึงอาจไม่มีกลุ่มนี้ ทำให้ dropdown ประเภทโอนเลือก "โอนเงิน" ไม่ได้
+    if (!Array.isArray(cats['โอนระหว่างบัญชี']) || cats['โอนระหว่างบัญชี'].length === 0) {
+      cats['โอนระหว่างบัญชี'] = [...this.fallbackCategories['โอนระหว่างบัญชี']];
+    }
+    return cats;
   },
 
   getAllAccountNames() {
