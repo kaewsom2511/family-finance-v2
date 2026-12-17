@@ -206,7 +206,8 @@ function refreshPortfolios() {
     const currentPortVal = selectPort.value;
     selectPort.innerHTML = '<option value="ALL">-- ทุกพอร์ตรวมกัน --</option>';
 
-    portfolios.forEach(p => {
+    const sortedPorts = portfolios.slice().sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), 'th', { sensitivity: 'base' }));
+    sortedPorts.forEach(p => {
       const opt = document.createElement('option');
       opt.value = p.name || p.id;
       opt.textContent = p.name || p.id;
