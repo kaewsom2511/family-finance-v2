@@ -231,6 +231,8 @@ function refreshPortfolios() {
     trades.forEach(t => {
       const rawSym = (t.symbol || t.ticker || t.stock || t.asset || '').trim().toUpperCase();
       if (!rawSym) return;
+      const side = (t.type || t.action || t.side || 'BUY').toUpperCase();
+      if (!side.includes('BUY') && !side.includes('SELL')) return;
       const cleanSym = rawSym.replace(/\.BK$/, '').trim();
 
       if (selectedPortVal !== 'ALL') {
@@ -294,6 +296,8 @@ function loadFromPortfolio() {
     const matchedTrades = trades.filter(t => {
       const cleanSym = normalizeSymbol(t.symbol || t.ticker || t.stock || t.asset);
       if (cleanSym !== targetSymbol) return false;
+      const side = (t.type || t.action || t.side || 'BUY').toUpperCase();
+      if (!side.includes('BUY') && !side.includes('SELL')) return false;
       if (validPortKeys.size > 0) {
         const tPort = (t.portfolioId || t.portfolio || t.port || t.broker || '').toString();
         if (!validPortKeys.has(tPort)) return false;
