@@ -118,6 +118,31 @@ var PerformanceSheetService = {
       divByMonth[d.month] = (divByMonth[d.month] || 0) + d.amount;
     });
 
+    // ปันผลจากคลาวด์ (yahoo ผ่าน collector) เติมเฉพาะเดือนที่ยังไม่มีบันทึกของสัญลักษณ์นั้น
+    const recordedSymMonth = new Set(portDivs.concat(cfDivs).map((d) => `${d.sym}|${d.month}`));
+    const marketRows = (this.marketDiv && this.marketDiv.rows) || [];
+    const marketByMonth = {};
+    positions.forEach((p) => {
+      const sym = this.normSymbol(p.symbol);
+      const anchor = indexed.anchors[p.key] || null;
+      marketRows.forEach((r) => {
+        if (this.normSymbol(r.symbol) !== sym || r.kind === 'capital_return') return;
+        const month = r.exDate.slice(0, 7);
+        if (month < startKey || month > endKey || r.exDate > today) return;
+        if (recordedSymMonth.has(`${sym}|${month}`)) return;
+        const units = V.positionUnits(p, r.exDate, anchor);
+        if (units <= 1e-9) return;
+        const fx = p.assetType === 'foreign-stock' ? fxAt(r.exDate) : 1;
+        const amt = units * r.amount * fx;
+        if (amt > 0) marketByMonth[month] = (marketByMonth[month] || 0) + amt;
+      });
+    });
+    let marketMonths = 0;
+    Object.keys(marketByMonth).forEach((m) => {
+      divByMonth[m] = (divByMonth[m] || 0) + marketByMonth[m];
+      marketMonths++;
+    });
+
     // เงินไหลเข้า/ออก + ต้นทุนถัวเฉลี่ยสะสม เดินตามวันจริงแล้วถ่ายภาพสิ้นเดือน
     const sorted = trades
       .map((t) => ({ t, day: String(t.tradeDate || t.date || '').slice(0, 10) }))
@@ -175,7 +200,7 @@ var PerformanceSheetService = {
       const pct = begin > 0 && pl != null ? (pl / begin) * 100 : null;
       return {
         key: k, date: days[i], begin, div: divByMonth[k] || 0, out: f.sell, in: f.buy,
-        cost: costAt[k], end, pl, pct, pre,
+        cost: costAt[k], end, pl, pct, pre, divFromMarket: !!marketByMonth[k],
         unknown: pre ? 0 : (pt.unknown || 0), noPrice: pre ? 0 : (pt.noPrice || 0),
         isCurrent: k === endKey && days[i] !== this.lastDayOfMonth(k)
       };
@@ -200,6 +225,7 @@ var PerformanceSheetService = {
 
     return {
       empty: false, months, years, cumulative, missingSymbols,
+      marketMonths, marketFailed: !!(this.marketDiv && this.marketDiv.failed),
       firstKey: startKey, lastKey: endKey, today,
       portfolioId: sel, portLabel: opts.portLabel || sel
     };
@@ -218,6 +244,76 @@ var PerformanceSheetService = {
       targets.push({ symbol: p.symbol, assetType: p.assetType });
     });
     if (targets.length) V.ensure(targets, onDone);
+    this.loadMarketDividends(onDone);
+  },
+
+  MARKET_DIV_KEY: 'wealthport:market-div-cache:v1',
+  MARKET_DIV_TTL_MS: 6 * 3600 * 1000,
+  MARKET_DIV_RETRY_MS: 10 * 60 * 1000,
+  marketDiv: null,
+  marketLoading: false,
+
+  readMarketDivCache() {
+    try {
+      const raw = localStorage.getItem(this.MARKET_DIV_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  },
+
+  // ดึงชุดปันผล yahoo จากคลาวด์ครั้งเดียวแล้วแคชไว้ — ตารางคำนวณแบบ sync จึงอ่านจากแคช
+  loadMarketDividends(onDone) {
+    const cached = this.readMarketDivCache();
+    const age = Date.now() - (cached ? cached.fetchedAt || 0 : Infinity);
+    if (cached && age < (cached.failed ? this.MARKET_DIV_RETRY_MS : this.MARKET_DIV_TTL_MS)) {
+      this.marketDiv = cached;
+      return;
+    }
+    if (this.marketLoading) return;
+    if (typeof supabaseClient === 'undefined' || !supabaseClient) {
+      this.marketDiv = cached || null;
+      return;
+    }
+    this.marketLoading = true;
+    (async () => {
+      try {
+        const rows = [];
+        for (let page = 0; page < 6; page++) {
+          const { data, error } = await supabaseClient.from('dividends')
+            .select('security_id,kind,amount_per_share,currency,ex_date')
+            .eq('source_code', 'yahoo')
+            .not('ex_date', 'is', null)
+            .order('id', { ascending: true })
+            .range(page * 1000, page * 1000 + 999);
+          if (error) throw error;
+          rows.push(...(data || []));
+          if (!data || data.length < 1000) break;
+        }
+        const ids = [...new Set(rows.map((r) => r.security_id).filter(Boolean))];
+        const symById = {};
+        if (ids.length) {
+          const { data: secs, error: secErr } = await supabaseClient.from('securities')
+            .select('security_id,symbol').in('security_id', ids);
+          if (secErr) throw secErr;
+          (secs || []).forEach((s) => { symById[s.security_id] = s.symbol; });
+        }
+        const mapped = rows
+          .map((r) => ({
+            symbol: symById[r.security_id] || '',
+            kind: r.kind || 'dividend',
+            exDate: String(r.ex_date || '').slice(0, 10),
+            amount: Number(r.amount_per_share),
+            currency: r.currency || ''
+          }))
+          .filter((r) => r.symbol && /^\d{4}-\d{2}-\d{2}$/.test(r.exDate) && r.amount > 0);
+        this.marketDiv = { rows: mapped, fetchedAt: Date.now(), failed: false };
+      } catch (e) {
+        console.warn('[PerformanceSheet] โหลดปันผลจากคลาวด์ไม่สำเร็จ ใช้เฉพาะที่บันทึกไว้:', e && e.message);
+        this.marketDiv = { rows: (cached && cached.rows) || [], fetchedAt: Date.now(), failed: true };
+      }
+      try { localStorage.setItem(this.MARKET_DIV_KEY, JSON.stringify(this.marketDiv)); } catch (e) {}
+      this.marketLoading = false;
+      if (onDone) onDone();
+    })();
   },
 
   fmt(n, digits) {
@@ -298,12 +394,14 @@ var PerformanceSheetService = {
     const partial = state.months.filter((m) => m.unknown > 0 || m.noPrice > 0).length;
     if (partial) chips.push(`<span style="background:var(--inset);color:var(--txt-soft);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600;" title="เดือนที่บางสถานะยังไม่รู้ยอดถือ หรือราคาปิดขาดบางวัน">ⓘ ${partial} เดือนที่ข้อมูลไม่ครบทั้งพอร์ต</span>`);
     if (state.months.some((m) => m.isCurrent)) chips.push(`<span style="background:var(--accent-softer);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;">เดือนปัจจุบันคิดมูลค่าถึงวันนี้</span>`);
+    if (state.marketMonths) chips.push(`<span style="background:var(--accent-softer);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;" title="เดือนที่ยังไม่มีบันทึกปันผลในพอร์ต ระบบเติมจากเหตุการณ์ XD ของ Yahoo ในฐานข้อมูลกลาง: หน่วยที่ถือ ณ วัน XD × ปันผลต่อหน่วย × FX วัน XD">ⓘ เติมปันผล ${state.marketMonths} เดือนจาก Yahoo</span>`);
+    if (state.marketFailed) chips.push(`<span style="background:var(--down-soft);color:var(--down);border:1px solid var(--down-line);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;">⚠ โหลดปันผลจากคลาวด์ไม่สำเร็จ — แสดงเฉพาะที่บันทึกไว้</span>`);
 
     const monthRows = state.months.map((m) => `
       <tr style="${m.pre ? 'opacity:.55;' : ''}" title="${m.pre ? 'ก่อนช่วงข้อมูลราคาครบทั้งพอร์ต — ยังไม่มีมูลค่าให้คำนวณ' : ''}">
         <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${this.fmtDate(m.date)}${m.isCurrent ? ' <span style="color:var(--accent);font-size:10px;">●</span>' : ''}</td>
         <td class="ps-num">${this.fmt(m.begin)}</td>
-        <td class="ps-num" style="${m.div ? 'color:var(--up);' : ''}">${m.div ? '+' + this.fmt(m.div) : this.fmt(0)}</td>
+        <td class="ps-num" style="${m.div ? 'color:var(--up);' : ''}" title="${m.divFromMarket ? 'ปันผลเดือนนี้เติมจาก Yahoo (ยังไม่มีบันทึกในพอร์ต)' : ''}">${m.div ? '+' + this.fmt(m.div) : this.fmt(0)}</td>
         <td class="ps-num">${this.fmt(m.out)}</td>
         <td class="ps-num">${this.fmt(m.in)}</td>
         <td class="ps-num">${this.fmt(m.cost)}</td>
