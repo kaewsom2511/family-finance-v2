@@ -3978,7 +3978,6 @@ this.openAssetModal(holding.symbol, { reopen: true });
 
     container.innerHTML = `
       <div class="portfolio-container" style="width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 0 30px 0 !important; text-align: left;">
-        ${this.performanceSheetHtml(container)}
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: nowrap; gap: 14px; width: 100%;">
           <div style="display: flex; align-items: center; gap: 12px;">
             <div style="background: var(--accent-soft); color: var(--accent); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 22px; flex-shrink: 0;">📈</div>
@@ -4018,6 +4017,8 @@ this.openAssetModal(holding.symbol, { reopen: true });
             <div class="card-subtext" style="font-size: 11px; color: var(--up); margin-top: 6px;">รวมปันผลสะสม: <strong>+${formatBaht(summary.dividends)}</strong></div>
           </div>
         </div>
+
+        ${this.performanceSheetHtml(container)}
 
         <div class="holdings-card" style="background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px;">
           <div class="holdings-card-header" style="margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
