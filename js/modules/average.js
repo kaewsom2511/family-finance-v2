@@ -115,6 +115,11 @@ window.currentHolding = {
 
 window.currentTrades = [];
 
+window.costMethod = 'avg';
+try {
+  if (localStorage.getItem('average:cost-method:v1') === 'fifo') window.costMethod = 'fifo';
+} catch (e) {}
+
 window.activeCalcTab = 'sim'; // 'sim' | 'goal'
 
 // ==========================================
@@ -352,13 +357,13 @@ function loadFromPortfolio() {
 }
 
 // คำนวณยอดรวมจากรายการปัจจุบัน (รวมไม้จำลอง) แล้ววาดสรุป/ตาราง/กล่องเปรียบเทียบใหม่ทั้งหมด
-function recomputeAverage() {
-  const h = window.currentHolding;
-  if (!h) return;
-  const list = window.currentTrades || [];
-
-  let totalShares = 0;
-  let totalCost = 0;
+// สูตรกลางรองรับ 2 วิธีจับคู่ไม้ขาย: ถัวเฉลี่ย (avg) และ FIFO (ตัดไม้ซื้อเก่าก่อน)
+function computeCostSeries(list, method) {
+  const fifo = method === 'fifo';
+  const rows = [];
+  const lots = [];
+  let shares = 0;
+  let cost = 0;
   let fxBase = 0;
   let fxThbCost = 0;
 
@@ -367,23 +372,60 @@ function recomputeAverage() {
     const price = parseNum(t.price || t.cost || t.unitPrice);
     const fee = parseNum(t.fee || t.commission || t.vat);
     const type = (t.type || t.action || t.side || 'BUY').toUpperCase();
+    let realized = 0;
 
     if (type.includes('BUY')) {
-      totalCost += (qty * price) + fee;
-      totalShares += qty;
+      const buyCost = (qty * price) + fee;
+      cost += buyCost;
+      shares += qty;
+      if (fifo) lots.push({ qty: qty, unit: qty > 0 ? buyCost / qty : 0 });
       const fx = parseNum(t.fxRate);
       if (fx > 0 && qty * price > 0) {
         fxBase += qty * price;
         fxThbCost += qty * price * fx;
       }
     } else if (type.includes('SELL')) {
-      if (totalShares > 0) {
-        const avg = totalCost / totalShares;
-        totalShares = Math.max(0, totalShares - qty);
-        totalCost = totalShares > 0 ? (totalShares * avg) : 0;
+      if (fifo) {
+        let remain = qty;
+        let matchedCost = 0;
+        while (remain > 1e-9 && lots.length > 0) {
+          const lot = lots[0];
+          const take = Math.min(remain, lot.qty);
+          matchedCost += take * lot.unit;
+          lot.qty -= take;
+          remain -= take;
+          if (lot.qty <= 1e-9) lots.shift();
+        }
+        const sold = qty - remain;
+        realized = (sold * price) - matchedCost;
+        shares = Math.max(0, shares - sold);
+        cost = Math.max(0, cost - matchedCost);
+      } else if (shares > 0) {
+        const avg = cost / shares;
+        const sold = Math.min(qty, shares);
+        realized = sold * (price - avg);
+        shares = Math.max(0, shares - qty);
+        cost = shares > 0 ? (shares * avg) : 0;
       }
     }
+
+    rows.push({ realized: realized, runShares: shares, runAvg: shares > 0 ? cost / shares : 0 });
   });
+
+  return { rows: rows, shares: shares, cost: cost, fxBase: fxBase, fxThbCost: fxThbCost };
+}
+
+function recomputeAverage() {
+  const h = window.currentHolding;
+  if (!h) return;
+  const list = window.currentTrades || [];
+  const method = window.costMethod === 'fifo' ? 'fifo' : 'avg';
+  const series = computeCostSeries(list, method);
+
+  const totalShares = series.shares;
+  const totalCost = series.cost;
+  const fxBase = series.fxBase;
+  const fxThbCost = series.fxThbCost;
 
   const avgPrice = totalShares > 0 ? (totalCost / totalShares) : 0;
   const currency = h.currency || 'THB';
@@ -435,7 +477,21 @@ function recomputeAverage() {
     elMktDiff.style.color = diffPct >= 0 ? 'var(--up-3)' : 'var(--down-3)';
   }
 
-  renderTradesTable(list, currency);
+  const tblRealized = document.getElementById('tbl-total-realized');
+  if (tblRealized) {
+    const sumRealized = series.rows.reduce((s, r) => s + r.realized, 0);
+    tblRealized.textContent = money(sumRealized, currency);
+    tblRealized.style.color = sumRealized >= 0 ? 'var(--up-3)' : 'var(--down-3)';
+  }
+
+  const methodNote = document.getElementById('tbl-method-note');
+  if (methodNote) {
+    methodNote.textContent = method === 'fifo'
+      ? 'โหมด FIFO: ขายจะจับคู่กับไม้ซื้อเก่าก่อน ต้นทุนเฉลี่ยของหุ้นที่เหลือเปลี่ยนตามไม้ที่ถูกตัดออก'
+      : 'กรณีขาย จำนวนหุ้นและมูลค่าจะถูกหักออกอัตโนมัติ แต่ต้นทุนเฉลี่ยของหุ้นที่เหลือยังคงเดิม';
+  }
+
+  renderTradesTable(list, currency, series.rows);
 
   const banner = document.getElementById('banner-port-status');
   if (banner) {
@@ -443,7 +499,8 @@ function recomputeAverage() {
       : (costFx > 0 ? ` · ราคาเป็น ${currency} (เรทถัวเฉลี่ย ฿${costFx.toFixed(2)}/${currency})` : ` · ราคาเป็น ${currency}`);
     const simCount = list.filter(t => t.sim).length;
     const simNote = simCount > 0 ? ` · ไม้จำลอง ${simCount} ไม้ (ไม่บันทึกจริง)` : '';
-    banner.textContent = `✓ ดึงรายการสำเร็จ ${list.length - simCount} รายการ (${totalShares.toLocaleString()} หุ้น)${simNote}${fxNote}`;
+    const methodLabel = method === 'fifo' ? ' · โหมด FIFO' : '';
+    banner.textContent = `✓ ดึงรายการสำเร็จ ${list.length - simCount} รายการ (${totalShares.toLocaleString()} หุ้น)${simNote}${methodLabel}${fxNote}`;
   }
 
   updateTargetComparison();
@@ -452,14 +509,14 @@ function recomputeAverage() {
 // ==========================================
 // 4. วาดตารางบันทึกการซื้อ/ขาย
 // ==========================================
-function renderTradesTable(tradesList, cur) {
+function renderTradesTable(tradesList, cur, seriesRows) {
   const currency = cur || window.currentHolding.currency || 'THB';
   const tbody = document.getElementById('avgCostRows');
   if (!tbody) return;
 
+  const rows = seriesRows || computeCostSeries(tradesList, window.costMethod === 'fifo' ? 'fifo' : 'avg').rows;
+
   tbody.innerHTML = '';
-  let runningShares = 0;
-  let runningCost = 0;
 
   tradesList.forEach((t, idx) => {
     const qty = parseNum(t.shares || t.quantity || t.qty || t.amount);
@@ -475,15 +532,12 @@ function renderTradesTable(tradesList, cur) {
       dateStr = !isNaN(d) ? d.toLocaleDateString('th-TH') : rawDate;
     }
 
-    if (type === 'BUY') {
-      runningCost += subtotal;
-      runningShares += qty;
-    } else if (type === 'SELL') {
-      const curAvg = runningShares > 0 ? (runningCost / runningShares) : 0;
-      runningShares = Math.max(0, runningShares - qty);
-      runningCost = runningShares * curAvg;
-    }
-    const curAvg = runningShares > 0 ? (runningCost / runningShares) : 0;
+    const r = rows[idx] || { realized: 0, runShares: 0, runAvg: 0 };
+    const runningShares = r.runShares;
+    const curAvg = r.runAvg;
+    const realizedCell = type === 'SELL'
+      ? `<td style="padding: 10px; text-align: right; font-weight: 700; color: ${r.realized >= 0 ? 'var(--up-3)' : 'var(--down-3)'};">${money(r.realized, currency)}</td>`
+      : `<td style="padding: 10px; text-align: right; color: var(--txt-muted);">-</td>`;
 
     const tr = document.createElement('tr');
     const OTHER_LABELS = { DIVIDEND: 'ปันผล', SPLIT: 'ปรับหุ้น (Split)' };
@@ -504,6 +558,7 @@ function renderTradesTable(tradesList, cur) {
       <td style="padding: 10px; text-align: right; color: var(--mint-ink); font-weight: 600;">${type === 'OTHER' ? '-' : money(subtotal, currency)}</td>
       <td style="padding: 10px; text-align: right; font-weight: 600;">${runningShares.toLocaleString()}</td>
       <td style="padding: 10px; text-align: right; font-weight: 700; color: var(--accent);">${money(curAvg, currency)}</td>
+      ${realizedCell}
       <td style="padding: 10px; text-align: center;">
         <button type="button" style="color: var(--down-3); background: none; border: none; cursor: pointer; font-weight: 700;" onclick="removeTradeItem(${idx})">✕</button>
       </td>
@@ -551,6 +606,14 @@ function addSimTrade() {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
+}
+
+// สลับวิธีจับคู่ไม้ขายถัวเฉลี่ย/FIFO แล้วคำนวณใหม่ทันที (จำค่าไว้ในเครื่อง)
+function handleCostMethodChange() {
+  const sel = document.getElementById('select-cost-method');
+  window.costMethod = sel && sel.value === 'fifo' ? 'fifo' : 'avg';
+  try { localStorage.setItem('average:cost-method:v1', window.costMethod); } catch (e) {}
+  recomputeAverage();
 }
 
 // ==========================================
@@ -724,6 +787,7 @@ window.exportData = exportData;
 window.importData = importData;
 window.removeTradeItem = removeTradeItem;
 window.addSimTrade = addSimTrade;
+window.handleCostMethodChange = handleCostMethodChange;
 
 document.addEventListener('DOMContentLoaded', () => {
   const selectPort = document.getElementById('select-port');
@@ -734,6 +798,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const btnAddTrade = document.getElementById('btn-add-trade');
   if (btnAddTrade) btnAddTrade.addEventListener('click', addSimTrade);
+
+  const selMethod = document.getElementById('select-cost-method');
+  if (selMethod) {
+    selMethod.value = window.costMethod;
+    selMethod.addEventListener('change', handleCostMethodChange);
+  }
 
   // ผูกการตรวจจับพิมพ์ค่าคำนวณทันที
   const inputs = ['input-buy-price', 'input-buy-budget', 'input-goal-buy-price', 'input-target-avg'];

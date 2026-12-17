@@ -416,7 +416,14 @@
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <div>
               <h3 style="margin: 0; font-size: 16px; font-weight: 700; color: var(--txt-strong);">ตารางบันทึกซื้อ/ขาย และคำนวณต้นทุน</h3>
-              <p style="margin: 4px 0 0 0; font-size: 13px; color: var(--txt-muted);">กรณีขาย จำนวนหุ้นและมูลค่าจะถูกหักออกอัตโนมัติ แต่ต้นทุนเฉลี่ยของหุ้นที่เหลือยังคงเดิม</p>
+              <p id="tbl-method-note" style="margin: 4px 0 0 0; font-size: 13px; color: var(--txt-muted);">กรณีขาย จำนวนหุ้นและมูลค่าจะถูกหักออกอัตโนมัติ แต่ต้นทุนเฉลี่ยของหุ้นที่เหลือยังคงเดิม</p>
+            </div>
+            <div>
+              <label style="font-size: 13px; color: var(--txt-muted); display: block; margin-bottom: 4px;">วิธีจับคู่ไม้ขาย</label>
+              <select id="select-cost-method" style="height: 38px; border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; background: var(--panel); color: var(--txt-strong);">
+                <option value="avg">ถัวเฉลี่ย (ขายไม่เปลี่ยนทุนเฉลี่ย)</option>
+                <option value="fifo">FIFO (ขายตัดไม้เก่าก่อน)</option>
+              </select>
             </div>
           </div>
 
@@ -431,6 +438,7 @@
                 <th style="padding: 10px;">มูลค่ารายการ</th>
                 <th style="padding: 10px;">หุ้นสะสม</th>
                 <th style="padding: 10px;">ต้นทุนเฉลี่ย</th>
+                <th style="padding: 10px;">กำไร/ขาดทุน (realized)</th>
                 <th style="padding: 10px; text-align: center; border-top-right-radius: 6px;">จัดการ</th>
               </tr>
             </thead>
@@ -443,6 +451,7 @@
                 <td style="padding: 12px 10px; color: var(--txt-strong);" id="tbl-total-cost">0.00</td>
                 <td style="padding: 12px 10px; color: var(--txt-strong);" id="tbl-running-shares">0</td>
                 <td style="padding: 12px 10px; color: var(--txt-strong);" id="tbl-final-avg">0.00</td>
+                <td style="padding: 12px 10px;" id="tbl-total-realized"></td>
                 <td></td>
               </tr>
             </tfoot>
