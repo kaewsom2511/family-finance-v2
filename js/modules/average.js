@@ -484,6 +484,14 @@ function recomputeAverage() {
     tblRealized.style.color = sumRealized >= 0 ? 'var(--up-3)' : 'var(--down-3)';
   }
 
+  const tblMarket = document.getElementById('tbl-total-market');
+  if (tblMarket) {
+    const mv = totalShares * marketPrice;
+    const unrl = mv - totalCost;
+    const unrlPct = totalCost > 0 ? (unrl / totalCost) * 100 : 0;
+    tblMarket.innerHTML = `<div>${money(mv, currency)}</div><div style="color: ${unrl >= 0 ? 'var(--up-3)' : 'var(--down-3)'};">${money(unrl, currency)} (${unrlPct >= 0 ? '+' : ''}${unrlPct.toFixed(2)}%)</div>`;
+  }
+
   const methodNote = document.getElementById('tbl-method-note');
   if (methodNote) {
     methodNote.textContent = method === 'fifo'
@@ -539,6 +547,13 @@ function renderTradesTable(tradesList, cur, seriesRows) {
       ? `<td style="padding: 10px; text-align: right; font-weight: 700; color: ${r.realized >= 0 ? 'var(--up-3)' : 'var(--down-3)'};">${money(r.realized, currency)}</td>`
       : `<td style="padding: 10px; text-align: right; color: var(--txt-muted);">-</td>`;
 
+    const mkt = parseNum(window.currentHolding.marketPrice);
+    const runCost = runningShares * curAvg;
+    const mv = runningShares * mkt;
+    const unrl = mv - runCost;
+    const unrlPct = runCost > 0 ? (unrl / runCost) * 100 : 0;
+    const marketCell = `<td style="padding: 10px; text-align: right;"><div style="font-weight: 600;">${money(mv, currency)}</div><div style="font-weight: 700; color: ${unrl >= 0 ? 'var(--up-3)' : 'var(--down-3)'};">${money(unrl, currency)} (${unrlPct >= 0 ? '+' : ''}${unrlPct.toFixed(2)}%)</div></td>`;
+
     const tr = document.createElement('tr');
     const OTHER_LABELS = { DIVIDEND: 'ปันผล', SPLIT: 'ปรับหุ้น (Split)' };
     const badgeText = type === 'BUY' ? 'ซื้อ' : type === 'SELL' ? 'ขาย' : (OTHER_LABELS[rawType] || rawType);
@@ -559,6 +574,7 @@ function renderTradesTable(tradesList, cur, seriesRows) {
       <td style="padding: 10px; text-align: right; font-weight: 600;">${runningShares.toLocaleString()}</td>
       <td style="padding: 10px; text-align: right; font-weight: 700; color: var(--accent);">${money(curAvg, currency)}</td>
       ${realizedCell}
+      ${marketCell}
       <td style="padding: 10px; text-align: center;">
         <button type="button" style="color: var(--down-3); background: none; border: none; cursor: pointer; font-weight: 700;" onclick="removeTradeItem(${idx})">✕</button>
       </td>
