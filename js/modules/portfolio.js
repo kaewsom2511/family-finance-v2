@@ -705,7 +705,7 @@ var PortfolioModule = {
       this.currentTab = 'charts';
     } else if (hash.includes('dividend') || hash.includes('actual-yield') || hash.includes('payout')) {
       this.currentTab = 'dividend';
-    } else if (hash.includes('performance') || hash.includes('realized')) {
+    } else if (hash.includes('performance') || hash.includes('realized') || hash.includes('returns')) {
       this.currentTab = 'performance';
     } else if (hash.includes('holdings')) {
       this.currentTab = 'holdings';
@@ -3817,6 +3817,26 @@ this.openAssetModal(holding.symbol, { reopen: true });
     `;
   },
 
+  performanceSheetHtml(container) {
+    if (typeof PerformanceSheetService === 'undefined' || typeof ValueHistoryService === 'undefined') return '';
+    const data = getPortfolioDataHelper();
+    const portMap = this.getPortfolioMap(data);
+    const sel = this.selectedPerfPortId || 'ALL';
+    const allTrades = data.trades || [];
+    const trades = allTrades.filter(t => sel === 'ALL' || t.portfolioId === sel);
+    let liveFx = 33.49;
+    try { liveFx = Number(JSON.parse(localStorage.getItem('wealthport:latest-usd-thb') || '{}').rate) || 33.49; } catch (e) {}
+    const state = PerformanceSheetService.compute({
+      trades, allTrades, portfolioId: sel,
+      portLabel: sel === 'ALL' ? 'ทุกพอร์ตการลงทุน' : (portMap[sel] || sel),
+      classify: (t) => this.detectAssetType(t.symbol || t.ticker || '', t.assetType, portMap[t.portfolioId] || ''),
+      liveFx
+    });
+    PerformanceSheetService.state = state;
+    PerformanceSheetService.kickFetch(trades, () => this.renderPerformanceReport(container));
+    return PerformanceSheetService.renderHtml(state);
+  },
+
   renderPerformanceReport(container) {
     const data = getPortfolioDataHelper();
     const sortedPortfolios = this.getSortedPortfolios(data);
@@ -3958,6 +3978,7 @@ this.openAssetModal(holding.symbol, { reopen: true });
 
     container.innerHTML = `
       <div class="portfolio-container" style="width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 0 30px 0 !important; text-align: left;">
+        ${this.performanceSheetHtml(container)}
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: nowrap; gap: 14px; width: 100%;">
           <div style="display: flex; align-items: center; gap: 12px;">
             <div style="background: var(--accent-soft); color: var(--accent); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 22px; flex-shrink: 0;">📈</div>
