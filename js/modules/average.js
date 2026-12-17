@@ -113,6 +113,8 @@ window.currentHolding = {
   marketFx: 1
 };
 
+window.currentTrades = [];
+
 window.activeCalcTab = 'sim'; // 'sim' | 'goal'
 
 // ==========================================
@@ -299,37 +301,7 @@ function loadFromPortfolio() {
 
     const assetType = pickAssetType(matchedTrades);
 
-    let totalShares = 0;
-    let totalCost = 0;
-    let fxBase = 0;
-    let fxThbCost = 0;
-
-    matchedTrades.forEach(t => {
-      const qty = parseNum(t.shares || t.quantity || t.qty || t.amount);
-      const price = parseNum(t.price || t.cost || t.unitPrice);
-      const fee = parseNum(t.fee || t.commission || t.vat);
-      const type = (t.type || t.action || t.side || 'BUY').toUpperCase();
-
-      if (type.includes('BUY')) {
-        totalCost += (qty * price) + fee;
-        totalShares += qty;
-        const fx = parseNum(t.fxRate);
-        if (fx > 0 && qty * price > 0) {
-          fxBase += qty * price;
-          fxThbCost += qty * price * fx;
-        }
-      } else if (type.includes('SELL')) {
-        if (totalShares > 0) {
-          const avg = totalCost / totalShares;
-          totalShares = Math.max(0, totalShares - qty);
-          totalCost = totalShares > 0 ? (totalShares * avg) : 0;
-        }
-      }
-    });
-
-    const avgPrice = totalShares > 0 ? (totalCost / totalShares) : 0;
-
-    let marketPrice = avgPrice;
+    let marketPrice = 0;
     let quoteCurrency = '';
     const rawQuote = localStorage.getItem('stock-trading-log:quote-cache:v1');
     if (rawQuote) {
@@ -359,71 +331,122 @@ function loadFromPortfolio() {
 
     // ราคาที่บันทึกไว้เป็นสกุลเงินของสินทรัพย์นั้น (หุ้น/ETF ต่างประเทศ = USD) ไม่ใช่บาท
     const currency = quoteCurrency || (assetType === 'foreign-stock' ? 'USD' : 'THB');
-    const liveFx = currency === 'USD' ? getLiveUsdThb() : 0;
-    const costFx = currency === 'THB' ? 1 : (fxBase > 0 ? fxThbCost / fxBase : liveFx);
-    const marketFx = currency === 'THB' ? 1 : (liveFx > 0 ? liveFx : costFx);
-
+    window.currentTrades = matchedTrades;
     window.currentHolding = {
-      shares: totalShares,
-      avgCost: avgPrice,
-      totalCost: totalCost,
-      txCount: matchedTrades.length,
+      shares: 0,
+      avgCost: 0,
+      totalCost: 0,
+      txCount: 0,
       marketPrice: marketPrice,
       symbol: targetSymbol,
       currency: currency,
-      costFx: costFx,
-      marketFx: marketFx
+      costFx: 1,
+      marketFx: 1
     };
 
-    // อัปเดตการ์ดสรุป 4 กล่องบนสุด
-    const elShares = document.getElementById('disp-shares');
-    const elAvg = document.getElementById('disp-avg');
-    const elTotal = document.getElementById('disp-total');
-    const elCount = document.getElementById('disp-count');
-
-    if (elShares) elShares.textContent = totalShares.toLocaleString();
-    if (elAvg) elAvg.textContent = money(avgPrice, currency);
-    if (elTotal) elTotal.textContent = money(totalCost, currency);
-    if (elCount) elCount.textContent = matchedTrades.length;
-
-    // อัปเดตตารางสรุปด้านล่างตารางซื้อขาย
-    const tblShares = document.getElementById('tbl-total-shares');
-    const tblCost = document.getElementById('tbl-total-cost');
-    const tblRunShares = document.getElementById('tbl-running-shares');
-    const tblFinalAvg = document.getElementById('tbl-final-avg');
-    if (tblShares) tblShares.textContent = totalShares.toLocaleString();
-    if (tblCost) tblCost.textContent = money(totalCost, currency);
-    if (tblRunShares) tblRunShares.textContent = totalShares.toLocaleString();
-    if (tblFinalAvg) tblFinalAvg.textContent = money(avgPrice, currency);
-
-    // อัปเดต Badge ราคาตลาด
-    const elCurrAvg = document.getElementById('lbl-curr-avg');
-    const elMktPrice = document.getElementById('lbl-mkt-price');
-    const elMktDiff = document.getElementById('lbl-mkt-diff');
-
-    const mktThbHint = currency !== 'THB' && marketFx > 0 ? ` ≈ ${money(marketPrice * marketFx, 'THB')}` : '';
-    if (elCurrAvg) elCurrAvg.textContent = money(avgPrice, currency);
-    if (elMktPrice) elMktPrice.textContent = `${money(marketPrice, currency)}${mktThbHint}`;
-    if (elMktDiff) {
-      const diffPct = avgPrice > 0 ? ((marketPrice - avgPrice) / avgPrice) * 100 : 0;
-      elMktDiff.textContent = `(${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(2)}%)`;
-      elMktDiff.style.color = diffPct >= 0 ? 'var(--up-3)' : 'var(--down-3)';
-    }
-
-    renderTradesTable(matchedTrades, currency);
-
-    const banner = document.getElementById('banner-port-status');
-    if (banner) {
-      const fxNote = currency === 'THB' ? ''
-        : (costFx > 0 ? ` · ราคาเป็น ${currency} (เรทถัวเฉลี่ย ฿${costFx.toFixed(2)}/${currency})` : ` · ราคาเป็น ${currency}`);
-      banner.textContent = `✓ ดึงรายการสำเร็จ ${matchedTrades.length} รายการ (${totalShares.toLocaleString()} หุ้น)${fxNote}`;
-    }
-
+    recomputeAverage();
     applyCurrencyLabels(currency);
-    updateTargetComparison();
   } catch (err) {
     console.error('loadFromPortfolio error:', err);
   }
+}
+
+// คำนวณยอดรวมจากรายการปัจจุบัน (รวมไม้จำลอง) แล้ววาดสรุป/ตาราง/กล่องเปรียบเทียบใหม่ทั้งหมด
+function recomputeAverage() {
+  const h = window.currentHolding;
+  if (!h) return;
+  const list = window.currentTrades || [];
+
+  let totalShares = 0;
+  let totalCost = 0;
+  let fxBase = 0;
+  let fxThbCost = 0;
+
+  list.forEach(t => {
+    const qty = parseNum(t.shares || t.quantity || t.qty || t.amount);
+    const price = parseNum(t.price || t.cost || t.unitPrice);
+    const fee = parseNum(t.fee || t.commission || t.vat);
+    const type = (t.type || t.action || t.side || 'BUY').toUpperCase();
+
+    if (type.includes('BUY')) {
+      totalCost += (qty * price) + fee;
+      totalShares += qty;
+      const fx = parseNum(t.fxRate);
+      if (fx > 0 && qty * price > 0) {
+        fxBase += qty * price;
+        fxThbCost += qty * price * fx;
+      }
+    } else if (type.includes('SELL')) {
+      if (totalShares > 0) {
+        const avg = totalCost / totalShares;
+        totalShares = Math.max(0, totalShares - qty);
+        totalCost = totalShares > 0 ? (totalShares * avg) : 0;
+      }
+    }
+  });
+
+  const avgPrice = totalShares > 0 ? (totalCost / totalShares) : 0;
+  const currency = h.currency || 'THB';
+  const marketPrice = h.marketPrice > 0 ? h.marketPrice : avgPrice;
+  const liveFx = currency === 'USD' ? getLiveUsdThb() : 0;
+  const costFx = currency === 'THB' ? 1 : (fxBase > 0 ? fxThbCost / fxBase : liveFx);
+  const marketFx = currency === 'THB' ? 1 : (liveFx > 0 ? liveFx : costFx);
+
+  h.shares = totalShares;
+  h.avgCost = avgPrice;
+  h.totalCost = totalCost;
+  h.txCount = list.length;
+  h.marketPrice = marketPrice;
+  h.costFx = costFx;
+  h.marketFx = marketFx;
+
+  // อัปเดตการ์ดสรุป 4 กล่องบนสุด
+  const elShares = document.getElementById('disp-shares');
+  const elAvg = document.getElementById('disp-avg');
+  const elTotal = document.getElementById('disp-total');
+  const elCount = document.getElementById('disp-count');
+
+  if (elShares) elShares.textContent = totalShares.toLocaleString();
+  if (elAvg) elAvg.textContent = money(avgPrice, currency);
+  if (elTotal) elTotal.textContent = money(totalCost, currency);
+  if (elCount) elCount.textContent = list.length;
+
+  // อัปเดตตารางสรุปด้านล่างตารางซื้อขาย
+  const tblShares = document.getElementById('tbl-total-shares');
+  const tblCost = document.getElementById('tbl-total-cost');
+  const tblRunShares = document.getElementById('tbl-running-shares');
+  const tblFinalAvg = document.getElementById('tbl-final-avg');
+  if (tblShares) tblShares.textContent = totalShares.toLocaleString();
+  if (tblCost) tblCost.textContent = money(totalCost, currency);
+  if (tblRunShares) tblRunShares.textContent = totalShares.toLocaleString();
+  if (tblFinalAvg) tblFinalAvg.textContent = money(avgPrice, currency);
+
+  // อัปเดต Badge ราคาตลาด
+  const elCurrAvg = document.getElementById('lbl-curr-avg');
+  const elMktPrice = document.getElementById('lbl-mkt-price');
+  const elMktDiff = document.getElementById('lbl-mkt-diff');
+
+  const mktThbHint = currency !== 'THB' && marketFx > 0 ? ` ≈ ${money(marketPrice * marketFx, 'THB')}` : '';
+  if (elCurrAvg) elCurrAvg.textContent = money(avgPrice, currency);
+  if (elMktPrice) elMktPrice.textContent = `${money(marketPrice, currency)}${mktThbHint}`;
+  if (elMktDiff) {
+    const diffPct = avgPrice > 0 ? ((marketPrice - avgPrice) / avgPrice) * 100 : 0;
+    elMktDiff.textContent = `(${diffPct >= 0 ? '+' : ''}${diffPct.toFixed(2)}%)`;
+    elMktDiff.style.color = diffPct >= 0 ? 'var(--up-3)' : 'var(--down-3)';
+  }
+
+  renderTradesTable(list, currency);
+
+  const banner = document.getElementById('banner-port-status');
+  if (banner) {
+    const fxNote = currency === 'THB' ? ''
+      : (costFx > 0 ? ` · ราคาเป็น ${currency} (เรทถัวเฉลี่ย ฿${costFx.toFixed(2)}/${currency})` : ` · ราคาเป็น ${currency}`);
+    const simCount = list.filter(t => t.sim).length;
+    const simNote = simCount > 0 ? ` · ไม้จำลอง ${simCount} ไม้ (ไม่บันทึกจริง)` : '';
+    banner.textContent = `✓ ดึงรายการสำเร็จ ${list.length - simCount} รายการ (${totalShares.toLocaleString()} หุ้น)${simNote}${fxNote}`;
+  }
+
+  updateTargetComparison();
 }
 
 // ==========================================
@@ -490,10 +513,44 @@ function renderTradesTable(tradesList, cur) {
 }
 
 function removeTradeItem(index) {
-  const tbody = document.getElementById('avgCostRows');
-  if (tbody && tbody.children[index]) {
-    tbody.removeChild(tbody.children[index]);
+  if (!window.currentTrades || !window.currentTrades[index]) return;
+  window.currentTrades.splice(index, 1);
+  recomputeAverage();
+}
+
+// เพิ่มไม้จำลองจากฟอร์ม "เพิ่มรายการ" — ใช้คำนวณเท่านั้น ไม่บันทึกลงพอร์ตจริง
+function addSimTrade() {
+  if (!window.currentHolding || !window.currentHolding.symbol) {
+    alert('เลือกสินทรัพย์จากพอร์ตก่อน แล้วจึงเพิ่มไม้จำลองได้');
+    return;
   }
+  const type = (document.getElementById('trade-type')?.value || 'BUY').toUpperCase();
+  const qty = parseNum(document.getElementById('trade-qty')?.value);
+  const price = parseNum(document.getElementById('trade-price')?.value);
+  const dateVal = document.getElementById('trade-date')?.value;
+  const note = (document.getElementById('trade-note')?.value || '').trim();
+  if (!(qty > 0) || !(price > 0)) {
+    alert('กรอกจำนวนหุ้นและราคา/หุ้นให้มากกว่า 0');
+    return;
+  }
+  if (type.includes('SELL') && qty > (window.currentHolding.shares || 0)) {
+    alert('จำนวนที่ขายมากกว่าหุ้นที่ถืออยู่ในแบบจำลอง');
+    return;
+  }
+  window.currentTrades.push({
+    side: type.includes('SELL') ? 'SELL' : 'BUY',
+    tradeDate: dateVal || new Date().toISOString().slice(0, 10),
+    quantity: qty,
+    price: price,
+    note: note,
+    sim: true
+  });
+  window.currentTrades.sort((a, b) => new Date(tradeDateOf(a) || 0) - new Date(tradeDateOf(b) || 0));
+  recomputeAverage();
+  ['trade-qty', 'trade-price', 'trade-note'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
 }
 
 // ==========================================
@@ -624,6 +681,7 @@ function updateTargetComparison() {
 function clearSim() {
   if (confirm('คุณต้องการล้างข้อมูลจำลองการคำนวณทั้งหมดหรือไม่?')) {
     window.currentHolding = { shares: 0, avgCost: 0, totalCost: 0, txCount: 0, marketPrice: 0, symbol: '', currency: 'THB', costFx: 1, marketFx: 1 };
+    window.currentTrades = [];
     applyCurrencyLabels('THB');
     loadFromPortfolio();
   }
@@ -665,6 +723,7 @@ window.clearSim = clearSim;
 window.exportData = exportData;
 window.importData = importData;
 window.removeTradeItem = removeTradeItem;
+window.addSimTrade = addSimTrade;
 
 document.addEventListener('DOMContentLoaded', () => {
   const selectPort = document.getElementById('select-port');
@@ -672,6 +731,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const selectAsset = document.getElementById('select-asset');
   if (selectAsset) selectAsset.addEventListener('change', loadFromPortfolio);
+
+  const btnAddTrade = document.getElementById('btn-add-trade');
+  if (btnAddTrade) btnAddTrade.addEventListener('click', addSimTrade);
 
   // ผูกการตรวจจับพิมพ์ค่าคำนวณทันที
   const inputs = ['input-buy-price', 'input-buy-budget', 'input-goal-buy-price', 'input-target-avg'];
