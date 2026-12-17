@@ -75,7 +75,7 @@ var PerformanceSheetService = {
       return { empty: true, missingSymbols, hasTrades: trades.length > 0, portfolioId: opts.portfolioId, portLabel: opts.portLabel };
     }
 
-    const startKey = honestFrom.slice(0, 7);
+    const startKey = honestFrom.slice(0, 4) + '-01';
     const endKey = today.slice(0, 7);
     const monthKeys = [];
     for (let k = startKey; k <= endKey; k = this.addMonths(k, 1)) monthKeys.push(k);
@@ -162,17 +162,21 @@ var PerformanceSheetService = {
       costAt[k] = Object.values(costState).reduce((s, st) => s + Math.max(0, st.cost), 0);
     });
 
+    // เดือนก่อนช่วงข้อมูลราคาครบทั้งพอร์ต: แสดงแถวได้แต่เว้นมูลค่าไว้ (ไม่เดาศูนย์ปลอม)
+    const coveredFrom = honestFrom.slice(0, 7);
+    const ends = monthKeys.map((k, i) => (k < coveredFrom ? null : (curve.points[i] || { valueTHB: 0 }).valueTHB));
     const months = monthKeys.map((k, i) => {
       const pt = curve.points[i] || { valueTHB: 0, unknown: 0, noPrice: 0 };
-      const end = pt.valueTHB;
-      const begin = i > 0 ? curve.points[i - 1].valueTHB : null;
+      const pre = k < coveredFrom;
+      const end = ends[i];
+      const begin = i > 0 ? ends[i - 1] : null;
       const f = flows[k];
-      const pl = begin == null ? null : end - begin - f.buy + f.sell;
+      const pl = begin == null || end == null ? null : end - begin - f.buy + f.sell;
       const pct = begin > 0 && pl != null ? (pl / begin) * 100 : null;
       return {
         key: k, date: days[i], begin, div: divByMonth[k] || 0, out: f.sell, in: f.buy,
-        cost: costAt[k], end, pl, pct,
-        unknown: pt.unknown || 0, noPrice: pt.noPrice || 0,
+        cost: costAt[k], end, pl, pct, pre,
+        unknown: pre ? 0 : (pt.unknown || 0), noPrice: pre ? 0 : (pt.noPrice || 0),
         isCurrent: k === endKey && days[i] !== this.lastDayOfMonth(k)
       };
     });
@@ -228,15 +232,18 @@ var PerformanceSheetService = {
 
   plCell(value, pct) {
     if (value == null) return '<td class="ps-num"></td><td class="ps-num"></td>';
-    const up = value >= 0;
+    const pctCell = pct == null
+      ? '<td class="ps-num"></td>'
+      : `<td class="ps-num" style="background:${value >= 0 ? 'var(--up-soft)' : 'var(--down-soft)'};color:${value >= 0 ? 'var(--up)' : 'var(--down)'};font-weight:700;">${value >= 0 ? '+' : ''}${this.fmt(pct)}%</td>`;
+    if (value === 0) return '<td class="ps-num">0.00</td>' + pctCell;
+    const up = value > 0;
     const bg = up ? 'var(--up-soft)' : 'var(--down-soft)';
     const fg = up ? 'var(--up)' : 'var(--down)';
-    return `<td class="ps-num" style="background:${bg};color:${fg};font-weight:700;">${up ? '+' : ''}${this.fmt(value)}</td>` +
-           `<td class="ps-num" style="background:${bg};color:${fg};font-weight:700;">${up ? '+' : ''}${this.fmt(pct)}%</td>`;
+    return `<td class="ps-num" style="background:${bg};color:${fg};font-weight:700;">${up ? '+' : ''}${this.fmt(value)}</td>` + pctCell;
   },
 
   sparkline(months) {
-    const vals = months.map((m) => m.end);
+    const vals = months.map((m) => m.end).filter((v) => v != null);
     if (vals.length < 2) return '';
     const min = Math.min(...vals);
     const max = Math.max(...vals);
@@ -293,7 +300,7 @@ var PerformanceSheetService = {
     if (state.months.some((m) => m.isCurrent)) chips.push(`<span style="background:var(--accent-softer);color:var(--accent);border:1px solid var(--line);border-radius:6px;padding:2px 8px;font-size:11px;font-weight:700;">เดือนปัจจุบันคิดมูลค่าถึงวันนี้</span>`);
 
     const monthRows = state.months.map((m) => `
-      <tr>
+      <tr style="${m.pre ? 'opacity:.55;' : ''}" title="${m.pre ? 'ก่อนช่วงข้อมูลราคาครบทั้งพอร์ต — ยังไม่มีมูลค่าให้คำนวณ' : ''}">
         <td style="white-space:nowrap;font-variant-numeric:tabular-nums;">${this.fmtDate(m.date)}${m.isCurrent ? ' <span style="color:var(--accent);font-size:10px;">●</span>' : ''}</td>
         <td class="ps-num">${this.fmt(m.begin)}</td>
         <td class="ps-num" style="${m.div ? 'color:var(--up);' : ''}">${m.div ? '+' + this.fmt(m.div) : this.fmt(0)}</td>
@@ -373,7 +380,7 @@ var PerformanceSheetService = {
           <div style="width:230px;flex-shrink:0;background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;">
             <div style="font-size:11px;font-weight:800;color:var(--txt-muted);letter-spacing:.4px;">ผลตอบแทนสะสม</div>
             <div style="font-size:30px;font-weight:800;color:${cum == null ? 'var(--txt-faint)' : cumUp ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;margin:4px 0;">${cum == null ? '—' : (cumUp ? '+' : '') + this.fmt(cum) + '%'}</div>
-            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นทุกเดือนที่มีข้อมูล ตั้งแต่ ${this.fmtDate(state.firstKey + '-01')} ถึง ${this.fmtDate(state.today)} · ไม่ปนเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
+            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นทุกเดือนที่มีข้อมูล ตั้งแต่ ${this.fmtDate(((state.months.find((m) => !m.pre) || state.months[0] || {}).key || state.firstKey) + '-01')} ถึง ${this.fmtDate(state.today)} · ไม่ปนเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
           </div>
         </div>
       </div>`;
