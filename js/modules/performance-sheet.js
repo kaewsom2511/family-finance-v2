@@ -210,20 +210,29 @@ var PerformanceSheetService = {
     for (let y = firstYear; y <= lastYear + 3; y++) {
       const inYear = months.filter((m) => Number(m.key.slice(0, 4)) === y);
       const withPct = inYear.filter((m) => m.pct != null);
-      years.push({
-        year: y,
-        ret: withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null,
-        amount: inYear.length ? inYear[inYear.length - 1].end : null,
-        cost: inYear.length ? inYear[inYear.length - 1].cost : null,
-        monthCount: withPct.length,
-        future: y > lastYear
-      });
+      const ret = withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null;
+      const amount = inYear.length ? inYear[inYear.length - 1].end : null;
+      const cost = inYear.length ? inYear[inYear.length - 1].cost : null;
+      // ปีที่ไม่มีมูลค่ารายเดือน: ประมาณการจากมูลค่าปลายปีเทียบต้นทุนสะสม (ใช้ในผลสะสมแบบ ≈)
+      const est = (ret == null && y <= lastYear && amount != null && Number(cost) > 0)
+        ? ((Number(amount) / Number(cost)) - 1) * 100 : null;
+      years.push({ year: y, ret, amount, cost, est, monthCount: withPct.length, future: y > lastYear });
     }
     const withPct = months.filter((m) => m.pct != null);
-    const cumulative = withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null;
+    const cumulativeExact = withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null;
+    // ผลตอบแทนสะสม = ทบต้นผลรายปีทุกปี (เหมือน PRODUCT(1+L3:L15)-1 ในชีต)
+    let cumFactor = 1;
+    let cumYears = 0;
+    let cumulativeEstimated = false;
+    years.forEach((y) => {
+      if (y.future) return;
+      if (y.ret != null) { cumFactor *= 1 + y.ret / 100; cumYears++; }
+      else if (y.est != null) { cumFactor *= 1 + y.est / 100; cumYears++; cumulativeEstimated = true; }
+    });
+    const cumulative = cumYears ? (cumFactor - 1) * 100 : null;
 
     return {
-      empty: false, months, years, cumulative, missingSymbols,
+      empty: false, months, years, cumulative, cumulativeExact, cumulativeEstimated, missingSymbols,
       marketMonths, marketFailed: !!(this.marketDiv && this.marketDiv.failed),
       firstKey: startKey, lastKey: endKey, today,
       portfolioId: sel, portLabel: opts.portLabel || sel
@@ -411,9 +420,10 @@ var PerformanceSheetService = {
     const currentYearNum = Number(String(state.today || '').slice(0, 4));
     const yearRows = state.years.map((y) => {
       const up = y.ret != null && y.ret >= 0;
-      const est = (y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
-        ? ((Number(y.amount) / Number(y.cost)) - 1) * 100
-        : null;
+      const est = y.est != null ? y.est
+        : (y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
+          ? ((Number(y.amount) / Number(y.cost)) - 1) * 100
+          : null;
       const retCell = y.ret != null
         ? `<td class="ps-num" style="background:${up ? 'var(--up-soft)' : 'var(--down-soft)'};color:${up ? 'var(--up)' : 'var(--down)'};font-weight:700;">${up ? '+' : ''}${this.fmt(y.ret)}%</td>`
         : est != null
@@ -430,10 +440,14 @@ var PerformanceSheetService = {
     }).join('');
 
     const cum = state.cumulative;
+    const cumExact = state.cumulativeExact;
+    const cumEstimated = !!state.cumulativeEstimated;
     const cumUp = cum != null && cum >= 0;
     const firstPctMonth = state.months.find((m) => m.pct != null) || null;
     const curYearRow = state.years.find((y) => !y.future && y.year === currentYearNum) || null;
-    const approxYears = state.years.filter((y) => !y.future && y.ret == null && y.amount != null && Number(y.cost) > 0).map((y) => y.year + 543);
+    const approxYears = state.years.filter((y) => !y.future && (y.est != null || (y.ret == null && y.amount != null && Number(y.cost) > 0))).map((y) => y.year + 543);
+    const showExactCum = cumEstimated && cumExact != null && firstPctMonth
+      && Number(firstPctMonth.key.slice(0, 4)) < currentYearNum;
 
     return `
       <style id="ps-sheet-style">
@@ -487,8 +501,9 @@ var PerformanceSheetService = {
           </div>
           <div style="width:230px;flex-shrink:0;background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;">
             <div style="font-size:11px;font-weight:800;color:var(--txt-muted);letter-spacing:.4px;">ผลตอบแทนสะสม</div>
-            <div style="font-size:30px;font-weight:800;color:${cum == null ? 'var(--txt-faint)' : cumUp ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;margin:4px 0;">${cum == null ? '—' : (cumUp ? '+' : '') + this.fmt(cum) + '%'}</div>
-            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นทุกเดือนที่มีข้อมูล ตั้งแต่ ${firstPctMonth ? this.fmtDate(firstPctMonth.key + '-01') : '—'} ถึง ${this.fmtDate(state.today)} · ไม่ปนเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
+            <div style="font-size:30px;font-weight:800;color:${cum == null ? 'var(--txt-faint)' : cumUp ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;margin:4px 0;">${cum == null ? '—' : (cumEstimated ? '≈' : '') + (cumUp ? '+' : '') + this.fmt(cum) + '%'}</div>
+            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นผลรายปีทุกปี${approxYears.length ? ` — ปี ${approxYears.join(', ')} ใช้ค่าประมาณ (≈)` : ` ตั้งแต่ ${firstPctMonth ? this.fmtDate(firstPctMonth.key + '-01') : '—'} ถึง ${this.fmtDate(state.today)}`} · ไม่รวมเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
+            ${showExactCum ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--txt-soft);line-height:1.5;">เฉพาะเดือนที่มีข้อมูลจริง ตั้งแต่ ${this.fmtDate(firstPctMonth.key + '-01')}: <b style="color:${cumExact >= 0 ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;">${cumExact >= 0 ? '+' : ''}${this.fmt(cumExact)}%</b></div>` : ''}
             ${curYearRow && curYearRow.ret != null ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--txt-soft);line-height:1.5;">ปีนี้ (${curYearRow.year + 543}) <b style="color:${curYearRow.ret >= 0 ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;">${curYearRow.ret >= 0 ? '+' : ''}${this.fmt(curYearRow.ret)}%</b> · 1 ม.ค. ถึง ${this.fmtDate(state.today)}</div>` : ''}
           </div>
         </div>
