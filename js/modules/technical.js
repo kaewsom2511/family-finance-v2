@@ -14,7 +14,7 @@ var TechnicalModule = {
   _subCharts: [],
   _subResizes: [],
   _chartCache: null,
-  chartOverlays: { ema20: true, ema50: true, ema200: false, volume: true, sr: true, fib: false },
+  chartOverlays: { ema50: true, ema100: true, ema200: false, volume: true, sr: true, fib: false },
   _themeColors: {},
 
   // lightweight-charts วาดลง canvas ซึ่งไม่รู้จัก var() จึงต้องอ่านค่า token ออกมาเป็นสีจริง
@@ -534,8 +534,8 @@ var TechnicalModule = {
       windowLabel: window.length >= 252 ? '52 สัปดาห์' : `${window.length} วันทำการ`,
       pctFromHigh: high52 > 0 ? ((last - high52) / high52) * 100 : null,
       pctFromLow: low52 > 0 ? ((last - low52) / low52) * 100 : null,
-      ema20: ema(20),
       ema50: ema(50),
+      ema100: ema(100),
       ema200: ema(200),
       rsi: rsiArr[lastIdx],
       macdLine: macd.line[lastIdx],
@@ -655,8 +655,8 @@ var TechnicalModule = {
 
   overlayChipsHtml() {
     const defs = [
-      { key: 'ema20', label: 'EMA 20' },
       { key: 'ema50', label: 'EMA 50' },
+      { key: 'ema100', label: 'EMA 100' },
       { key: 'ema200', label: 'EMA 200' },
       { key: 'volume', label: 'Volume' },
       { key: 'sr', label: 'แนวรับ-แนวต้าน' },
@@ -953,17 +953,17 @@ var TechnicalModule = {
         mainSeries = chart.addCandlestickSeries({
           upColor: this.themeVar('--up'), downColor: this.themeVar('--down'),
           wickUpColor: this.themeVar('--up'), wickDownColor: this.themeVar('--down'),
-          borderVisible: false
+          borderVisible: false, priceLineVisible: false, lastValueVisible: false
         });
         mainSeries.setData(points);
       } else {
         if (style === 'line') {
-          mainSeries = chart.addLineSeries({ color: this.themeVar('--accent'), lineWidth: 2, priceLineVisible: false });
+          mainSeries = chart.addLineSeries({ color: this.themeVar('--accent'), lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
         } else {
           mainSeries = chart.addAreaSeries({
             lineColor: this.themeVar('--accent'), lineWidth: 2,
             topColor: this.themeVar('--chart-area-top'), bottomColor: this.themeVar('--chart-area-bottom'),
-            priceLineVisible: false
+            priceLineVisible: false, lastValueVisible: false
           });
         }
         mainSeries.setData(toLine(closes));
@@ -975,8 +975,8 @@ var TechnicalModule = {
           color, lineWidth: 1.6, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false
         }).setData(toLine(this.emaSeries(closes, period)));
       };
-      addEma(20, this.themeVar('--warn-2'), 'ema20');
       addEma(50, this.themeVar('--accent'), 'ema50');
+      addEma(100, this.themeVar('--warn-2'), 'ema100');
       addEma(200, this.themeVar('--violet'), 'ema200');
 
       if (showVolume) {
@@ -990,18 +990,17 @@ var TechnicalModule = {
       const levelInfo = this.computePriceLevels(points, srContext);
       if (this.chartOverlays.sr) this.drawPriceLevels(LW, mainSeries, points, srContext, levelInfo);
 
-      // แหล่งข้อมูลกราฟกับแหล่งราคาสดไม่ตรงกันเสมอ (บางรอบกราฟหยุดที่วันทำการก่อนหน้า)
-      // ถ้าราคาล่าสุดต่างจากแท่งปิดจริง ให้ลากเส้นประบอกบนกราฟแทนการแต่งแท่งปลอมขึ้นมา
+      // ราคาปัจจุบัน = ราคาสดเมื่อทัน/ใหม่กว่าแท่งสุดท้าย ไม่งั้นค่าปิดหรือ NAV ของแท่งสุดท้าย (กองทุนไม่มี close)
       const lastBar = points[points.length - 1];
+      const lastClose = Number(isFund ? lastBar.value : lastBar.close);
       const live = srContext.liveQuote;
       const livePrice = live ? Number(live.price) : 0;
       const liveDay = live && live.at ? String(new Date(live.at).toISOString()).slice(0, 10) : '';
-      const showLiveLine = livePrice > 0 && Number(lastBar.close) > 0 && liveDay > String(lastBar.time)
-        && Math.abs(livePrice - Number(lastBar.close)) / Number(lastBar.close) > 0.0005;
-      if (showLiveLine) {
+      const currentPrice = livePrice > 0 && liveDay >= String(lastBar.time) ? livePrice : lastClose;
+      if (currentPrice > 0) {
         mainSeries.createPriceLine({
-          price: livePrice, color: this.themeVar('--txt-strong'), lineWidth: 2, lineStyle: LW.LineStyle.Dashed,
-          axisLabelVisible: true, title: 'ราคาล่าสุด'
+          price: currentPrice, color: this.themeVar('--txt-strong'), lineWidth: 2, lineStyle: LW.LineStyle.Dashed,
+          axisLabelVisible: true, title: 'ราคาปัจจุบัน'
         });
       }
 
@@ -1107,8 +1106,9 @@ var TechnicalModule = {
         if (isFund && this.currentChartStyle === 'candles') parts.push('กองทุนมีเฉพาะ NAV รายวัน จึงแสดงเป็นกราฟพื้นที่');
         if (isFund && data.truncated) parts.push(`แหล่งข้อมูลมีข้อมูลย้อนหลังตั้งแต่ ${data.availableFrom}`);
         if (repairedDay) parts.push(`แท่ง ${repairedDay} ตลาดยังไม่ปิด ใช้ราคาสดเป็นราคาปิด`);
-        if (showLiveLine) parts.push(`ราคาสด ${srContext.currencySign}${livePrice.toFixed(srContext.decimals)} ยังไม่มีในแท่งกราฟ (แท่งปิดล่าสุด ${lastBar.time})`);
+        if (livePrice > 0 && liveDay > String(lastBar.time)) parts.push(`ราคาสด ${srContext.currencySign}${livePrice.toFixed(srContext.decimals)} ยังไม่มีในแท่งกราฟ (แท่งปิดล่าสุด ${lastBar.time})`);
         if (levelInfo && levelInfo.drawnCount) parts.push(`วาดเส้นแนวรับ-แนวต้าน ${levelInfo.drawnCount} ระดับบนกราฟ`);
+        if (points.length < 100) parts.push('ข้อมูลน้อยกว่า 100 วัน จึงยังไม่แสดง EMA 100');
         if (points.length < 200) parts.push('ข้อมูลน้อยกว่า 200 วัน จึงยังไม่แสดง EMA 200');
         noteEl.textContent = parts.join(' · ');
       }
