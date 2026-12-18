@@ -221,6 +221,22 @@ var PerformanceSheetService = {
 
     const firstYear = Number(startKey.slice(0, 4));
     const lastYear = Number(endKey.slice(0, 4));
+    // ตำแหน่งที่ถืออยู่ ณ วันนั้นแต่ยังไม่มีแถวต้นทุนบันทึกไว้ (เช่น นำเข้าด้วย anchor) → ประมาณการรายปีเชื่อถือไม่ได้
+    const costGapAt = (day) => {
+      let total = 0;
+      let unknown = 0;
+      indexed.list.forEach((item) => {
+        if (!item.series) return;
+        const units = V.positionUnits(item.p, day, item.anchor);
+        if (units <= 1e-9) return;
+        const hit = V.carry(item.series.closes, day);
+        if (!hit || hit.ageDays > V.MAX_STALE_DAYS) return;
+        const val = units * hit.value * (item.p.assetType === 'foreign-stock' ? fxAt(day) : 1);
+        total += val;
+        if (!item.p.rows.some((r) => r.day <= day && r.side === 'buy')) unknown += val;
+      });
+      return { total, unknown };
+    };
     const years = [];
     for (let y = firstYear; y <= lastYear + 3; y++) {
       const inYear = months.filter((m) => Number(m.key.slice(0, 4)) === y);
@@ -228,10 +244,12 @@ var PerformanceSheetService = {
       const ret = withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null;
       const amount = inYear.length ? inYear[inYear.length - 1].end : null;
       const cost = inYear.length ? inYear[inYear.length - 1].cost : null;
+      const gap = inYear.length ? costGapAt(inYear[inYear.length - 1].date) : { total: 0, unknown: 0 };
+      const costIncomplete = gap.total > 0 && gap.unknown / gap.total > 0.005;
       // ปีที่ไม่มีมูลค่ารายเดือน: ประมาณการจากมูลค่าปลายปีเทียบต้นทุนสะสม (ใช้ในผลสะสมแบบ ≈)
-      const est = (ret == null && y <= lastYear && amount != null && Number(cost) > 0)
+      const est = (ret == null && y <= lastYear && amount != null && Number(cost) > 0 && !costIncomplete)
         ? ((Number(amount) / Number(cost)) - 1) * 100 : null;
-      years.push({ year: y, ret, amount, cost, est, monthCount: withPct.length, future: y > lastYear });
+      years.push({ year: y, ret, amount, cost, est, costIncomplete, monthCount: withPct.length, future: y > lastYear });
     }
     const withPct = months.filter((m) => m.pct != null);
     const cumulativeExact = withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null;
@@ -436,14 +454,16 @@ var PerformanceSheetService = {
     const yearRows = state.years.map((y) => {
       const up = y.ret != null && y.ret >= 0;
       const est = y.est != null ? y.est
-        : (y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
+        : (!y.costIncomplete && y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
           ? ((Number(y.amount) / Number(y.cost)) - 1) * 100
           : null;
       const retCell = y.ret != null
         ? `<td class="ps-num" style="background:${up ? 'var(--up-soft)' : 'var(--down-soft)'};color:${up ? 'var(--up)' : 'var(--down)'};font-weight:700;">${up ? '+' : ''}${this.fmt(y.ret)}%</td>`
         : est != null
           ? `<td class="ps-num" title="ประมาณการ: มูลค่าปลายปีเทียบต้นทุนสะสม เพราะไม่มีมูลค่าต้นปีจากราคาตลาด (ไม่รวมเงินปันผล)" style="background:var(--inset);color:${est >= 0 ? 'var(--up)' : 'var(--down)'};font-weight:700;">≈${est >= 0 ? '+' : ''}${this.fmt(est)}%</td>`
-          : '<td class="ps-num" title="ยังไม่มีมูลค่าต้นปีให้เทียบ — ไม่มีข้อมูลราคาเพียงพอ"></td>';
+          : y.costIncomplete
+            ? '<td class="ps-num" title="ยังประมาณการไม่ได้: มีตำแหน่งที่ถืออยู่แต่ไม่มีต้นทุนบันทึกไว้ก่อนสิ้นปี (นำเข้ายอดถือโดยไม่มีประวัติซื้อ)"></td>'
+            : '<td class="ps-num" title="ยังไม่มีมูลค่าต้นปีให้เทียบ — ไม่มีข้อมูลราคาเพียงพอ"></td>';
       const muted = y.future ? 'color:var(--txt-faint);' : '';
       const isThisYear = !y.future && y.year === currentYearNum;
       return `
@@ -460,7 +480,8 @@ var PerformanceSheetService = {
     const cumUp = cum != null && cum >= 0;
     const firstPctMonth = state.months.find((m) => m.pct != null) || null;
     const curYearRow = state.years.find((y) => !y.future && y.year === currentYearNum) || null;
-    const approxYears = state.years.filter((y) => !y.future && (y.est != null || (y.ret == null && y.amount != null && Number(y.cost) > 0))).map((y) => y.year + 543);
+    const approxYears = state.years.filter((y) => !y.future && (y.est != null || (!y.costIncomplete && y.ret == null && y.amount != null && Number(y.cost) > 0))).map((y) => y.year + 543);
+    const costGapYears = state.years.filter((y) => !y.future && y.costIncomplete && y.amount != null).map((y) => y.year + 543);
     const showExactCum = cumEstimated && cumExact != null && firstPctMonth
       && Number(firstPctMonth.key.slice(0, 4)) < currentYearNum;
 
@@ -513,6 +534,7 @@ var PerformanceSheetService = {
               </table>
             </div>
             ${approxYears.length ? `<div style="margin-top:6px;font-size:11px;color:var(--txt-faint);line-height:1.5;">ปี ${approxYears.join(', ')} เป็นค่าประมาณการ (≈) จากมูลค่าปลายปีเทียบต้นทุนสะสม เพราะไม่มีมูลค่าต้นปีจากราคาตลาดให้คิดแบบทบต้นรายเดือน — ไม่รวมเงินปันผล</div>` : ''}
+            ${costGapYears.length ? `<div style="margin-top:4px;font-size:11px;color:var(--txt-faint);line-height:1.5;">ปี ${costGapYears.join(', ')} ยังประมาณการไม่ได้: มีตำแหน่งที่นำเข้ามาโดยไม่มีต้นทุนบันทึกไว้ก่อนสิ้นปีนั้น</div>` : ''}
           </div>
           <div style="width:230px;flex-shrink:0;background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;">
             <div style="font-size:11px;font-weight:800;color:var(--txt-muted);letter-spacing:.4px;">ผลตอบแทนสะสม</div>
