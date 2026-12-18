@@ -407,15 +407,17 @@ var PerformanceSheetService = {
         ${this.plCell(m.pl, m.pct)}
       </tr>`).join('');
 
+    const currentYearNum = Number(String(state.today || '').slice(0, 4));
     const yearRows = state.years.map((y) => {
       const up = y.ret != null && y.ret >= 0;
       const retCell = y.ret == null
-        ? '<td class="ps-num"></td>'
+        ? '<td class="ps-num" title="ยังไม่มีมูลค่าต้นปีให้เทียบ — ปีนี้เริ่มมีข้อมูลราคาไม่ทันต้นปี"></td>'
         : `<td class="ps-num" style="background:${up ? 'var(--up-soft)' : 'var(--down-soft)'};color:${up ? 'var(--up)' : 'var(--down)'};font-weight:700;">${up ? '+' : ''}${this.fmt(y.ret)}%</td>`;
       const muted = y.future ? 'color:var(--txt-faint);' : '';
+      const isThisYear = !y.future && y.year === currentYearNum;
       return `
         <tr style="${y.future ? 'opacity:.55;' : ''}">
-          <td style="white-space:nowrap;${muted}font-variant-numeric:tabular-nums;">${y.year + 543} / ${y.year}</td>
+          <td style="white-space:nowrap;${muted}font-variant-numeric:tabular-nums;">${y.year + 543} / ${y.year}${isThisYear ? ' <span style="color:var(--accent);font-size:10px;font-weight:700;">ปีนี้ (YTD)</span>' : ''}</td>
           ${retCell}
           <td class="ps-num" style="${muted}">${this.fmt(y.amount)}</td>
         </tr>`;
@@ -423,6 +425,9 @@ var PerformanceSheetService = {
 
     const cum = state.cumulative;
     const cumUp = cum != null && cum >= 0;
+    const firstPctMonth = state.months.find((m) => m.pct != null) || null;
+    const curYearRow = state.years.find((y) => !y.future && y.year === currentYearNum) || null;
+    const nullRetYears = state.years.filter((y) => !y.future && y.ret == null && y.amount != null).map((y) => y.year + 543);
 
     return `
       <style id="ps-sheet-style">
@@ -472,11 +477,13 @@ var PerformanceSheetService = {
                 <tbody>${yearRows}</tbody>
               </table>
             </div>
+            ${nullRetYears.length ? `<div style="margin-top:6px;font-size:11px;color:var(--txt-faint);line-height:1.5;">ปี ${nullRetYears.join(', ')} คำนวณผลตอบแทนไม่ได้ เพราะยังไม่มีมูลค่าต้นปีให้เทียบ (ข้อมูลราคาเริ่มไม่ทันต้นปี) — แสดงเฉพาะมูลค่าปลายปี</div>` : ''}
           </div>
           <div style="width:230px;flex-shrink:0;background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;">
             <div style="font-size:11px;font-weight:800;color:var(--txt-muted);letter-spacing:.4px;">ผลตอบแทนสะสม</div>
             <div style="font-size:30px;font-weight:800;color:${cum == null ? 'var(--txt-faint)' : cumUp ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;margin:4px 0;">${cum == null ? '—' : (cumUp ? '+' : '') + this.fmt(cum) + '%'}</div>
-            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นทุกเดือนที่มีข้อมูล ตั้งแต่ ${this.fmtDate(((state.months.find((m) => !m.pre) || state.months[0] || {}).key || state.firstKey) + '-01')} ถึง ${this.fmtDate(state.today)} · ไม่ปนเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
+            <div style="font-size:11px;color:var(--txt-muted);line-height:1.5;">ทบต้นทุกเดือนที่มีข้อมูล ตั้งแต่ ${firstPctMonth ? this.fmtDate(firstPctMonth.key + '-01') : '—'} ถึง ${this.fmtDate(state.today)} · ไม่ปนเงินปันผล (แสดงแยกคอลัมน์รับปันผล)</div>
+            ${curYearRow && curYearRow.ret != null ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);font-size:11.5px;color:var(--txt-soft);line-height:1.5;">ปีนี้ (${curYearRow.year + 543}) <b style="color:${curYearRow.ret >= 0 ? 'var(--up)' : 'var(--down)'};font-variant-numeric:tabular-nums;">${curYearRow.ret >= 0 ? '+' : ''}${this.fmt(curYearRow.ret)}%</b> · 1 ม.ค. ถึง ${this.fmtDate(state.today)}</div>` : ''}
           </div>
         </div>
       </div>`;
