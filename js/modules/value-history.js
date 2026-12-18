@@ -288,9 +288,11 @@ var ValueHistoryService = {
     const indexed = this.positionIndex(positions);
     const missing = new Set();
     const list = [];
-    // honestFrom = วันแรกที่ "ทุกสถานะ" รู้ยอดคงเหลือแล้ว = coverageFrom ที่ช้าที่สุด
-    // ก่อนวันนั้นยังมีสถานะที่แอปไม่รู้เลยว่าถือกี่หน่วย → เส้นโค้งจะต่ำปลอมจนกระโดดวันนำเข้าข้อมูลชุดใหญ่
+    // honestFrom = จุดที่ "ทุกสถานะที่เคยมีอยู่ก่อน" รู้ยอดคงเหลือแล้ว
+    // เฉพาะตำแหน่งที่มี anchor (ยอดถือตั้งต้นที่แอปไม่มีรายการซื้อขาย) ที่ไม่รู้ก่อนวันนั้น
+    // ตำแหน่งที่เริ่มจากไม้ซื้อจริงถือ 0 หน่วยก่อนวันซื้อ จึงไม่ดันวันเริ่ม
     let honestFrom = '0000-00-00';
+    let firstStart = '9999-99-99';
     indexed.list.forEach((item) => {
       // สัญลักษณ์ที่ไร้แหล่งราคาปิด → ไม่ใช่ "ยังไม่รู้ยอด" อย่านำมาถ่วงวันเริ่มข้อมูลจริง
       if (!item.series || !Object.keys(item.series.closes).length) {
@@ -298,9 +300,14 @@ var ValueHistoryService = {
         return;
       }
       list.push(item);
-      if (item.coverageFrom > honestFrom) honestFrom = item.coverageFrom;
+      if (item.anchor && item.anchor.asOf) {
+        if (item.anchor.asOf > honestFrom) honestFrom = item.anchor.asOf;
+      } else if (item.p.earliest < firstStart) {
+        firstStart = item.p.earliest;
+      }
     });
     if (!list.length) honestFrom = '9999-99-99';
+    else if (honestFrom === '0000-00-00' && firstStart !== '9999-99-99') honestFrom = firstStart;
 
     const points = [];
     for (const day of days) {

@@ -62,14 +62,27 @@ var PerformanceSheetService = {
     const positions = V.buildPositions({ trades }, null);
     const indexed = V.positionIndex(positions);
     const missingSymbols = [];
+    // แถวที่ anchor กลืน (snapshot ยอดถือตอนนำเข้า) ไม่ใช่การซื้อจริง — ห้ามนับเป็นเงินเข้าออก
+    const deadIds = new Set();
+    Object.values(indexed.anchors || {}).forEach((a) => {
+      (a && Array.isArray(a.supersedes) ? a.supersedes : []).forEach((id) => deadIds.add(String(id)));
+    });
+    // จุดเริ่มข้อมูล: เฉพาะตำแหน่งที่มี anchor (ไม่รู้ยอดถือก่อนวันนั้น) ที่ดันวันเริ่ม
+    // การซื้อหุ้นใหม่ปกติไม่ควรดันวันเริ่ม เพราะก่อนวันซื้อรู้ว่าถือ 0 หน่วย
     let honestFrom = '0000-00-00';
+    let firstStart = '9999-99-99';
     indexed.list.forEach((item) => {
       if (!item.series || !Object.keys(item.series.closes || {}).length) {
         missingSymbols.push(String(item.p.symbol));
         return;
       }
-      if (item.coverageFrom > honestFrom) honestFrom = item.coverageFrom;
+      if (item.anchor && item.anchor.asOf) {
+        if (item.anchor.asOf > honestFrom) honestFrom = item.anchor.asOf;
+      } else if (item.p.earliest < firstStart) {
+        firstStart = item.p.earliest;
+      }
     });
+    if (honestFrom === '0000-00-00' && firstStart !== '9999-99-99') honestFrom = firstStart;
     const today = this.todayKey();
     if (honestFrom === '0000-00-00' || honestFrom.slice(0, 7) > today.slice(0, 7)) {
       return { empty: true, missingSymbols, hasTrades: trades.length > 0, portfolioId: opts.portfolioId, portLabel: opts.portLabel };
@@ -167,18 +180,20 @@ var PerformanceSheetService = {
         const price = parseFloat(t.price ?? 0) || 0;
         const fee = parseFloat(t.fee ?? 0) || 0;
         const fx = tradeFx(t, sorted[cursor - 1].day);
+        // snapshot ที่ anchor แทนที่แล้ว: ยังใช้เป็นฐานต้นทุน แต่ไม่ใช่เงินเข้าออกของเดือนนี้
+        const isSnapshot = !!t.id && deadIds.has(String(t.id));
         if (side === 'buy') {
           const amt = (qty * price + fee) * fx;
           st.units += qty;
           st.cost += amt;
-          f.buy += amt;
+          if (!isSnapshot) f.buy += amt;
         } else if (side === 'sell') {
           const amt = (qty * price - fee) * fx;
           const avg = st.units > 1e-9 ? st.cost / st.units : 0;
           const q = Math.min(qty, st.units);
           st.cost -= avg * q;
           st.units -= q;
-          f.sell += amt;
+          if (!isSnapshot) f.sell += amt;
         }
       }
       flows[k] = f;
