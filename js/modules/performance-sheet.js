@@ -159,7 +159,8 @@ var PerformanceSheetService = {
         const { t } = sorted[cursor];
         cursor++;
         const side = String(t.side || t.type || '').toLowerCase();
-        if (side !== 'buy' && side !== 'sell' && side !== 'split') continue;
+        // แถว split เป็นเพียงบันทึกเหตุการณ์: ไม้ buy/sell ถูกปรับจำนวนตาม split มาแล้ว จึงไม่ต้องคูณ units ซ้ำ
+        if (side !== 'buy' && side !== 'sell') continue;
         const sym = this.normSymbol(t.symbol || t.ticker);
         const st = costState[sym] || (costState[sym] = { units: 0, cost: 0 });
         const qty = parseFloat(t.quantity ?? t.shares ?? 0) || 0;
@@ -178,9 +179,6 @@ var PerformanceSheetService = {
           st.cost -= avg * q;
           st.units -= q;
           f.sell += amt;
-        } else if (side === 'split') {
-          const ratio = Number(t.splitRatio || 1);
-          if (ratio > 1) st.units *= ratio;
         }
       }
       flows[k] = f;

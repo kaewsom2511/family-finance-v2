@@ -1053,12 +1053,8 @@ var PortfolioModule = {
           holdings[symKey].openLots = [];
         }
       } else if (side === 'split') {
-        // split ไม่เปลี่ยนต้นทุนรวม แต่จำนวนหน่วย (และไม้ซื้อใน openLots) ต้องคูณ ratio
-        const ratio = Number(t.splitRatio || t.ratio || 0);
-        if (ratio > 1 && holdings[symKey].shares > 0) {
-          holdings[symKey].shares *= ratio;
-          (holdings[symKey].openLots || []).forEach(l => { l.qty = (Number(l.qty) || 0) * ratio; });
-        }
+        // ไม้ buy/sell ในระบบถูกปรับจำนวน/ราคาตาม split มาแล้ว (เช่น CRWD 8 หุ้น @ 78.575 = 2 หุ้น @ 314.3 ก่อน split)
+        // แถว split เป็นเพียงบันทึกเหตุการณ์ ห้ามคูณ ratio ซ้ำ มิฉะนั้นจำนวนหุ้นจะเกินจริง ratio เท่า
       } else if (side === 'dividend') {
         totalDividendsTHB += (parseFloat(t.netAmount || (qty * price) || 0) * effectiveFx);
       }
