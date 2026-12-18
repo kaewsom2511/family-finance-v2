@@ -247,7 +247,7 @@ var PerformanceSheetService = {
       const gap = inYear.length ? costGapAt(inYear[inYear.length - 1].date) : { total: 0, unknown: 0 };
       const costIncomplete = gap.total > 0 && gap.unknown / gap.total > 0.005;
       // ปีที่ไม่มีมูลค่ารายเดือน: ประมาณการจากมูลค่าปลายปีเทียบต้นทุนสะสม (ใช้ในผลสะสมแบบ ≈)
-      const est = (ret == null && y <= lastYear && amount != null && Number(cost) > 0 && !costIncomplete)
+      const est = (ret == null && y <= lastYear && Number(amount) > 0 && Number(cost) > 0 && !costIncomplete)
         ? ((Number(amount) / Number(cost)) - 1) * 100 : null;
       years.push({ year: y, ret, amount, cost, est, costIncomplete, monthCount: withPct.length, future: y > lastYear });
     }
@@ -454,7 +454,7 @@ var PerformanceSheetService = {
     const yearRows = state.years.map((y) => {
       const up = y.ret != null && y.ret >= 0;
       const est = y.est != null ? y.est
-        : (!y.costIncomplete && y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
+        : (!y.costIncomplete && y.ret == null && !y.future && Number(y.amount) > 0 && Number(y.cost) > 0)
           ? ((Number(y.amount) / Number(y.cost)) - 1) * 100
           : null;
       const retCell = y.ret != null
@@ -480,8 +480,8 @@ var PerformanceSheetService = {
     const cumUp = cum != null && cum >= 0;
     const firstPctMonth = state.months.find((m) => m.pct != null) || null;
     const curYearRow = state.years.find((y) => !y.future && y.year === currentYearNum) || null;
-    const approxYears = state.years.filter((y) => !y.future && (y.est != null || (!y.costIncomplete && y.ret == null && y.amount != null && Number(y.cost) > 0))).map((y) => y.year + 543);
-    const costGapYears = state.years.filter((y) => !y.future && y.costIncomplete && y.amount != null).map((y) => y.year + 543);
+    const approxYears = state.years.filter((y) => !y.future && (y.est != null || (!y.costIncomplete && y.ret == null && Number(y.amount) > 0 && Number(y.cost) > 0))).map((y) => y.year + 543);
+    const costGapYears = state.years.filter((y) => !y.future && y.costIncomplete && Number(y.amount) > 0).map((y) => y.year + 543);
     const showExactCum = cumEstimated && cumExact != null && firstPctMonth
       && Number(firstPctMonth.key.slice(0, 4)) < currentYearNum;
 
