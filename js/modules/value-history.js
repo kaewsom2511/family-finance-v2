@@ -130,6 +130,9 @@ var ValueHistoryService = {
   },
 
   // แถวรายการซื้อ-ขายของ 1 ตำแหน่ง (portfolioId+symbol) เรียงตามวันที่
+  // ราคาย้อนหลังจากแหล่งข้อมูล (Yahoo) ถูกปรับย้อนหลังตาม split แล้ว เช่น 4:1 ราคาก่อนวัน split ถูกหาร 4
+  // ดังนั้นจำนวนหน่วยของไม้ buy/sell ที่เกิดก่อนวัน split ต้องคูณ ratio ของ split ที่เกิดทีหลังด้วย
+  // ไม่อย่างนั้นเดือนก่อน split มูลค่าจะต่ำไป ratio เท่า แล้วเดือน split จะกระโดดปลอม
   buildPositions(data, portfolioIds) {
     const map = new Map();
     const wanted = portfolioIds && portfolioIds.length ? new Set(portfolioIds) : null;
@@ -140,7 +143,7 @@ var ValueHistoryService = {
       const key = PositionAnchorService.entryKey(t.portfolioId, sym);
       let p = map.get(key);
       if (!p) {
-        p = { key, portfolioId: t.portfolioId, symbol: sym, assetType: t.assetType || 'foreign-stock', rows: [], earliest: '9999-99-99' };
+        p = { key, portfolioId: t.portfolioId, symbol: sym, assetType: t.assetType || 'foreign-stock', rows: [], splits: [], earliest: '9999-99-99' };
         map.set(key, p);
       }
       const day = String(t.tradeDate || '').slice(0, 10);
@@ -148,20 +151,34 @@ var ValueHistoryService = {
       if (day < p.earliest) p.earliest = day;
       p.rows.push({ id: t.id ? String(t.id) : null, day, side: String(t.side || 'buy').toLowerCase(), qty: Number(t.quantity || 0), ratio: Number(t.splitRatio || 1) });
     });
-    map.forEach((p) => p.rows.sort((a, b) => a.day.localeCompare(b.day)));
+    map.forEach((p) => {
+      p.splits = p.rows
+        .filter((r) => r.side === 'split' && r.ratio > 1)
+        .map((r) => ({ day: r.day, ratio: r.ratio }));
+      if (p.splits.length) {
+        p.rows = p.rows
+          .filter((r) => r.side !== 'split')
+          .map((r) => {
+            if (r.side !== 'buy' && r.side !== 'sell') return r;
+            const factor = p.splits.reduce((f, s) => (s.day > r.day ? f * s.ratio : f), 1);
+            return factor === 1 ? r : Object.assign({}, r, { qty: r.qty * factor });
+          });
+      }
+      p.rows.sort((a, b) => a.day.localeCompare(b.day));
+    });
     return map;
   },
 
   // anchor = ยอดหน่วยที่ถือจริง ณ วันตั้งต้น ซึ่งแอปไม่มีรายการซื้อ-ขายรองรับ
   // แถวที่ anchor มาแทนที่ (supersedes) ต้องถูกกันออก มิฉะนั้นจะนับซ้ำกับยอดตั้งต้น
   // ก่อนวันตั้งต้น ถอดรายการจริงที่เกิดหลังวันนั้นกลับย้อน เพื่อให้เส้นโค้งต่อเนื่องกัน
+  // หน่วยทุกที่ในฟังก์ชันนี้เป็น "หน่วยหลัง split" (เทียบกับราคา adjusted) — anchor.units ถูกแปลงด้วย split ที่เกิดหลังวัน asOf
   positionUnits(p, day, anchor) {
     const dead = anchor && anchor.supersedes && anchor.supersedes.length ? new Set(anchor.supersedes) : null;
     const rows = dead ? p.rows.filter((r) => !r.id || !dead.has(r.id)) : p.rows;
     const apply = (units, r) => {
       if (r.side === 'buy') return units + r.qty;
       if (r.side === 'sell') return Math.max(0, units - r.qty);
-      if (r.side === 'split' && r.ratio > 1) return units * r.ratio;
       return units;
     };
     if (!anchor || !anchor.asOf) {
@@ -169,8 +186,10 @@ var ValueHistoryService = {
       for (const r of rows) { if (r.day > day) break; units = apply(units, r); }
       return units;
     }
+    const splits = p.splits || [];
+    const adjAnchorUnits = splits.reduce((u, s) => (s.day > anchor.asOf ? u * s.ratio : u), Number(anchor.units) || 0);
     if (day >= anchor.asOf) {
-      let units = Number(anchor.units) || 0;
+      let units = adjAnchorUnits;
       for (const r of rows) {
         if (r.day <= anchor.asOf) continue;
         if (r.day > day) break;
@@ -178,12 +197,11 @@ var ValueHistoryService = {
       }
       return units;
     }
-    let units = Number(anchor.units) || 0;
+    let units = adjAnchorUnits;
     const undo = rows.filter((r) => r.day > day && r.day <= anchor.asOf).sort((a, b) => b.day.localeCompare(a.day));
     for (const r of undo) {
       if (r.side === 'buy') units -= r.qty;
       else if (r.side === 'sell') units += r.qty;
-      else if (r.side === 'split' && r.ratio > 1) units /= r.ratio;
     }
     return Math.max(0, units);
   },
