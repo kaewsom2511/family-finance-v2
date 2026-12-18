@@ -1705,6 +1705,13 @@ if (settingsBtn) {
         return;
       }
 
+      const backfillDivBtn = e.target.closest('#btn-div-backfill');
+      if (backfillDivBtn) {
+        e.preventDefault();
+        this.backfillDividends(backfillDivBtn);
+        return;
+      }
+
       const addDivBtn = e.target.closest('#btn-open-add-div');
       if (addDivBtn) {
         e.preventDefault();
@@ -4353,7 +4360,7 @@ this.openAssetModal(holding.symbol, { reopen: true });
 
     container.innerHTML = `
       <div class="portfolio-container" style="width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 0 30px 0 !important; text-align: left;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: nowrap; gap: 14px; width: 100%;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 14px; width: 100%;">
           <div style="display: flex; align-items: center; gap: 12px;">
             <div style="background: var(--accent-soft); color: var(--accent); width: 44px; height: 44px; display: flex; align-items: center; justify-content: border-radius: 10px; font-size: 22px; flex-shrink: 0;">💵</div>
             <div style="text-align: left;">
@@ -4364,12 +4371,13 @@ this.openAssetModal(holding.symbol, { reopen: true });
               </div>
             </div>
           </div>
-          <div style="display: flex; gap: 8px; flex-shrink: 0;">
+          <div style="display: flex; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end;">
             <select id="div-port-filter" class="select-port-dropdown" style="padding: 7px 12px; border: 1px solid var(--line-2); border-radius: 6px; font-size: 12.5px;">${divPortOptions}</select>
             <select id="div-year-select" class="select-port-dropdown" style="padding: 7px 12px; border: 1px solid var(--line-2); border-radius: 6px; font-size: 12.5px;">
               <option value="ALL" ${this.selectedDivYear === 'ALL' ? 'selected' : ''}>📅 ทั้งหมดทุกปี</option>
               ${yearsList.map(y => `<option value="${y}" ${this.selectedDivYear === String(y) ? 'selected' : ''}>ปี ${y}</option>`).join('')}
             </select>
+            <button class="btn-soft" id="btn-div-backfill" title="ดึงปันผลจาก Yahoo ที่ยังไม่มีในประวัติของพอร์ตที่เลือก" style="background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-line); font-weight: 700; padding: 7px 14px; border-radius: 6px; font-size: 12.5px; cursor: pointer;">🔄 เติมปันผลย้อนหลัง</button>
             <button class="btn-soft" id="btn-open-add-div" style="background: var(--up-3); color: var(--on-accent); border: none; font-weight: 700; padding: 7px 14px; border-radius: 6px; font-size: 12.5px; cursor: pointer;">➕ บันทึกปันผล</button>
           </div>
         </div>
@@ -4462,6 +4470,309 @@ this.openAssetModal(holding.symbol, { reopen: true });
         </div>
       </div>
     `;
+  },
+
+  // === เติมปันผลย้อนหลังอัตโนมัติ (Yahoo Finance) ===
+  async backfillDividends(btnEl) {
+    if (this._divBackfillRunning) return;
+    if (this.selectedDivPortId === 'ALL') {
+      alert('กรุณาเลือกพอร์ตที่ต้องการก่อนกด "เติมปันผลย้อนหลัง" (ใช้ช่องกรองพอร์ตด้านบน)');
+      return;
+    }
+    if (typeof supabaseClient === 'undefined' || !supabaseClient || typeof supabaseClient.from !== 'function') {
+      alert('ต้องเชื่อมต่อฐานข้อมูล (Supabase) ก่อน จึงจะดึงข้อมูลปันผลจาก Yahoo ได้');
+      return;
+    }
+
+    const originalText = btnEl ? btnEl.textContent : '';
+    this._divBackfillRunning = true;
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ กำลังดึงข้อมูล...'; }
+
+    try {
+      const data = getPortfolioDataHelper();
+      if (!data || !Array.isArray(data.trades)) { alert('ไม่พบข้อมูลพอร์ตในเครื่อง'); return; }
+      const port = (data.portfolios || []).find(p => p.id === this.selectedDivPortId);
+      if (!port) { alert('ไม่พบพอร์ตที่เลือก'); return; }
+      const portMap = this.getPortfolioMap(data) || {};
+      const portName = portMap[port.id] || port.name || 'พอร์ตที่เลือก';
+      const portTrades = data.trades.filter(t => t.portfolioId === port.id && t.symbol);
+
+      // รวมข้อมูลหลักทรัพย์ที่ถืออยู่ในพอร์ตนี้ (เฉพาะที่มีรายการซื้อ)
+      const holdingInfo = {};
+      portTrades.forEach(t => {
+        const sym = normalizeCleanSymbol(t.symbol);
+        if (!sym) return;
+        const info = holdingInfo[sym] || (holdingInfo[sym] = { symbol: sym, stockName: '', assetType: '', hasBuy: false });
+        if (t.stockName) info.stockName = t.stockName;
+        if (t.assetType) info.assetType = t.assetType;
+        if (String(t.side || '').toLowerCase() === 'buy') info.hasBuy = true;
+      });
+      const quoteCache = getQuoteCacheHelper();
+      Object.keys(holdingInfo).forEach(sym => {
+        const info = holdingInfo[sym];
+        const cached = quoteCache['foreign-stock|' + sym] || quoteCache['us-stock|' + sym];
+        if (!info.stockName && cached && cached.name) info.stockName = cached.name;
+        if (!info.stockName) info.stockName = sym;
+        if (!info.assetType) info.assetType = 'foreign-stock';
+      });
+      const symbols = Object.keys(holdingInfo).filter(s => holdingInfo[s].hasBuy);
+      if (!symbols.length) { alert('พอร์ตนี้ยังไม่มีรายการซื้อหุ้น/ETF ต่างประเทศ'); return; }
+
+      // สถานะการถือครองรายวัน (ไม่นับ split/ปันผล เพราะแถวเทรดถูกปรับ split ไว้แล้ว)
+      const timelines = {};
+      symbols.forEach(sym => { timelines[sym] = []; });
+      portTrades.forEach(t => {
+        const sym = normalizeCleanSymbol(t.symbol);
+        if (!timelines[sym]) return;
+        const side = String(t.side || '').toLowerCase();
+        if (side !== 'buy' && side !== 'sell') return;
+        const day = String(t.tradeDate || '').slice(0, 10);
+        const qty = Number(t.quantity) || 0;
+        if (!day || !qty) return;
+        timelines[sym].push({ day, qty: side === 'buy' ? qty : -qty });
+      });
+      Object.keys(timelines).forEach(sym => timelines[sym].sort((a, b) => a.day.localeCompare(b.day)));
+      const sharesAt = (sym, day) => (timelines[sym] || []).reduce((acc, ev) => (ev.day <= day ? acc + ev.qty : acc), 0);
+
+      // ปันผลที่บันทึกไว้แล้ว + ปันผลที่อยู่ใน cashflow (กันบันทึกซ้ำ)
+      const recorded = portTrades.filter(t => String(t.side || '').toLowerCase() === 'dividend').map(t => ({
+        sym: normalizeCleanSymbol(t.symbol),
+        day: String(t.tradeDate || '').slice(0, 10),
+        usd: parseFloat(t.netAmount) || (parseFloat(t.quantity) * parseFloat(t.price) || 0),
+        used: false
+      }));
+      const cashflowDivs = this.collectCashflowDividends();
+      const dayDiff = (a, b) => Math.round((new Date(a) - new Date(b)) / 86400000);
+
+      const marketRows = await this.fetchYahooDividendRows(symbols);
+      if (!marketRows.length) { alert('ไม่พบข้อมูลปันผลจาก Yahoo สำหรับหุ้นในพอร์ตนี้'); return; }
+      const fxPoints = await this.fetchDividendFxHistory();
+      let latestRate = 0;
+      try { latestRate = Number(JSON.parse(localStorage.getItem('wealthport:latest-usd-thb') || '{}').rate); } catch (fxErr) { latestRate = 0; }
+      const fallbackFx = fxPoints.length
+        ? fxPoints[fxPoints.length - 1].close
+        : (latestRate > 20 && latestRate < 60 ? latestRate : 33.49);
+      const today = new Date().toISOString().slice(0, 10);
+
+      const rowsToAdd = [];
+      const perSym = {};
+      marketRows.forEach(m => {
+        const sym = m.symbol;
+        const info = holdingInfo[sym];
+        if (!info || !timelines[sym] || !timelines[sym].length) return;
+        if (m.exDate > today) return;
+        const firstBuyEvent = timelines[sym].find(ev => ev.qty > 0);
+        if (!firstBuyEvent || m.exDate < firstBuyEvent.day) return;
+        const shares = sharesAt(sym, m.exDate);
+        if (shares <= 1e-6) return;
+        const expectedUSD = shares * Number(m.amount);
+        if (!(expectedUSD > 0)) return;
+
+        // มีรายการใน cashflow แล้ว → ถือว่าบันทึกแล้ว
+        const cfHit = cashflowDivs.some(c => c.sym === sym && Math.abs(dayDiff(c.day, m.exDate)) <= 60);
+        if (cfHit) return;
+
+        // หาแถวปันผลในประวัติที่ตรงกับรอบ ex-date นี้ (วันจ่ายอาจช้ากว่าวัน ex-date ถึง ~2.5 เดือน)
+        const cands = recorded.filter(r => !r.used && r.sym === sym &&
+          dayDiff(r.day, m.exDate) >= -15 && dayDiff(r.day, m.exDate) <= 75);
+        cands.sort((a, b) => Math.abs(dayDiff(a.day, m.exDate)) - Math.abs(dayDiff(b.day, m.exDate)));
+        let matched = null;
+        for (const c of cands) {
+          if (Math.abs(c.usd - expectedUSD) <= Math.max(0.12, expectedUSD * 0.35)) { matched = c; break; }
+        }
+        if (matched) { matched.used = true; return; }
+
+        const fx = this.lookupDividendFx(fxPoints, m.exDate, fallbackFx);
+        rowsToAdd.push({
+          id: 'divfill-' + sym + '-' + m.exDate,
+          portfolioId: port.id,
+          symbol: sym,
+          assetType: 'foreign-stock',
+          stockName: info.stockName || sym,
+          side: 'dividend',
+          quantity: Number(shares.toFixed(6)),
+          price: Number(Number(m.amount).toFixed(4)),
+          fxRate: Number(Number(fx).toFixed(4)),
+          tradeDate: m.exDate,
+          fee: 0,
+          splitRatio: 1,
+          note: 'เติมปันผลย้อนหลังอัตโนมัติ (Yahoo Finance)',
+          updatedAt: new Date().toISOString()
+        });
+        const agg = perSym[sym] || (perSym[sym] = { n: 0, usd: 0, thb: 0 });
+        agg.n++;
+        agg.usd += expectedUSD;
+        agg.thb += expectedUSD * fx;
+      });
+
+      if (!rowsToAdd.length) {
+        alert('ปันผลของพอร์ต "' + portName + '" ครบถ้วนแล้ว ไม่มีรายการที่ต้องเติม');
+        return;
+      }
+
+      const totalUSD = rowsToAdd.reduce((a, r) => a + r.quantity * r.price, 0);
+      const totalTHB = rowsToAdd.reduce((a, r) => a + r.quantity * r.price * r.fxRate, 0);
+      const symKeys = Object.keys(perSym).sort((a, b) => perSym[b].usd - perSym[a].usd);
+      const preview = symKeys.slice(0, 8).map(s => '• ' + s + ' ' + perSym[s].n + ' ครั้ง $' + perSym[s].usd.toFixed(2)).join('\n');
+      const more = symKeys.length > 8 ? '\n…และอีก ' + (symKeys.length - 8) + ' หลักทรัพย์' : '';
+      if (!confirm('พบปันผลที่ยังไม่ได้บันทึก ' + rowsToAdd.length + ' รายการ ในพอร์ต "' + portName + '"\n' +
+        'รวม $' + totalUSD.toFixed(2) + ' ≈ ฿' + totalTHB.toFixed(2) + '\n\n' + preview + more + '\n\nต้องการเติมเข้าประวัติหรือไม่?')) {
+        return;
+      }
+
+      const latest = getPortfolioDataHelper();
+      if (!latest || !Array.isArray(latest.trades)) { alert('อ่านข้อมูลพอร์ตซ้ำไม่สำเร็จ — ยกเลิกเพื่อความปลอดภัย'); return; }
+      const ids = new Set(latest.trades.map(t => t.id));
+      const sigOf = t => [t.portfolioId, normalizeCleanSymbol(t.symbol), String(t.side || '').toLowerCase(),
+        String(t.tradeDate || '').slice(0, 10), (Number(t.quantity) || 0).toFixed(6), (Number(t.price) || 0).toFixed(4)].join('|');
+      const divSigs = new Set(latest.trades.filter(t => String(t.side || '').toLowerCase() === 'dividend').map(sigOf));
+      let added = 0, skipped = 0, addUSD = 0, addTHB = 0;
+      rowsToAdd.forEach(r => {
+        if (ids.has(r.id) || divSigs.has(sigOf(r))) { skipped++; return; }
+        latest.trades.push(r);
+        ids.add(r.id);
+        divSigs.add(sigOf(r));
+        added++;
+        addUSD += r.quantity * r.price;
+        addTHB += r.quantity * r.price * r.fxRate;
+      });
+      if (!added) { alert('ไม่ได้เพิ่มรายการใหม่ (มีอยู่แล้ว ' + skipped + ' รายการ)'); return; }
+
+      savePortfolioDataHelper(latest);
+      if (typeof window !== 'undefined' && typeof window.triggerCloudSync === 'function') {
+        try { window.triggerCloudSync(); } catch (syncErr) { console.warn('Cloud sync error:', syncErr); }
+      }
+      alert('เติมปันผลเรียบร้อย ' + added + ' รายการ' + (skipped ? ' (ข้ามที่มีอยู่แล้ว ' + skipped + ')' : '') +
+        '\nรวม $' + addUSD.toFixed(2) + ' ≈ ฿' + addTHB.toFixed(2));
+      this.lastSyncFailures = [];
+      this.render();
+    } catch (err) {
+      console.error('Dividend backfill failed:', err);
+      alert('เติมปันผลไม่สำเร็จ: ' + (err && err.message ? err.message : err));
+    } finally {
+      this._divBackfillRunning = false;
+      if (btnEl && btnEl.isConnected) { btnEl.disabled = false; btnEl.textContent = originalText; }
+    }
+  },
+
+  async fetchYahooDividendRows(symbols) {
+    const out = [];
+    if (!symbols || !symbols.length) return out;
+    const uniq = Array.from(new Set(symbols.map(s => String(s).toUpperCase())));
+    const { data: secRows, error: secErr } = await supabaseClient
+      .from('securities')
+      .select('security_id,symbol')
+      .in('symbol', uniq);
+    if (secErr) throw new Error('โหลดรายชื่อหลักทรัพย์ไม่สำเร็จ: ' + secErr.message);
+    const symById = {};
+    const ids = [];
+    (secRows || []).forEach(r => {
+      if (!r || !r.security_id || !r.symbol) return;
+      symById[r.security_id] = String(r.symbol).toUpperCase();
+      ids.push(r.security_id);
+    });
+    if (!ids.length) return out;
+
+    const pageSize = 1000;
+    for (let page = 0; page < 6; page++) {
+      const { data: rows, error } = await supabaseClient
+        .from('dividends')
+        .select('security_id,kind,amount_per_share,currency,ex_date')
+        .in('security_id', ids)
+        .eq('source_code', 'yahoo')
+        .not('ex_date', 'is', null)
+        .order('id', { ascending: true })
+        .range(page * pageSize, page * pageSize + pageSize - 1);
+      if (error) throw new Error('โหลดข้อมูลปันผลไม่สำเร็จ: ' + error.message);
+      if (!rows || !rows.length) break;
+      rows.forEach(r => {
+        if (!r || !r.security_id) return;
+        const sym = symById[r.security_id];
+        if (!sym) return;
+        if (r.kind === 'capital_return') return;
+        const exDate = String(r.ex_date || '').slice(0, 10);
+        const amount = Number(r.amount_per_share);
+        const cur = String(r.currency || '').toUpperCase();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(exDate) || !(amount > 0)) return;
+        if (cur && cur !== 'USD') return;
+        out.push({ symbol: sym, exDate, amount });
+      });
+      if (rows.length < pageSize) break;
+    }
+    return out;
+  },
+
+  async fetchDividendFxHistory() {
+    const cacheKey = 'wealthport:div-fx5y-cache:v1';
+    try {
+      const raw = localStorage.getItem(cacheKey);
+      if (raw) {
+        const cached = JSON.parse(raw);
+        if (cached && Array.isArray(cached.points) && cached.points.length &&
+            Date.now() - (cached.fetchedAt || 0) < 24 * 60 * 60 * 1000) {
+          return cached.points;
+        }
+      }
+    } catch (e) { /* cache เพี้ยน — ดึงใหม่ */ }
+
+    const base = (typeof QuoteSyncService !== 'undefined' && typeof QuoteSyncService.getApiBaseUrl === 'function')
+      ? QuoteSyncService.getApiBaseUrl() : 'https://wealthport.onrender.com';
+    const url = base + '/api/chart?symbol=THB%3DX&assetType=foreign-stock&range=5y&interval=1d';
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 20000) : null;
+    try {
+      const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      const points = (Array.isArray(json && json.points) ? json.points : [])
+        .map(p => ({ day: String(p && p.time || '').slice(0, 10), close: Number(p && p.close) }))
+        .filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.day) && p.close > 0)
+        .sort((a, b) => a.day.localeCompare(b.day));
+      if (points.length) {
+        try { localStorage.setItem(cacheKey, JSON.stringify({ fetchedAt: Date.now(), points })); } catch (e) { /* เก็บแคชไม่ได้ก็ไม่เป็นไร */ }
+      }
+      return points;
+    } catch (e) {
+      console.warn('โหลดอัตราแลกเปลี่ยนย้อนหลังไม่สำเร็จ ใช้ค่าโดยประมาณแทน:', e && e.message);
+      return [];
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  },
+
+  lookupDividendFx(points, day, fallback) {
+    if (!points || !points.length) return Number(fallback) || 33.49;
+    let lo = 0, hi = points.length - 1, best = null;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (points[mid].day <= day) { best = points[mid]; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return (best || points[0]).close;
+  },
+
+  collectCashflowDividends() {
+    const out = [];
+    try {
+      const raw = localStorage.getItem('family-finance:cashflow:v2')
+        || localStorage.getItem('family-finance:cashflow:v1')
+        || localStorage.getItem('family-finance-db')
+        || localStorage.getItem('transactions');
+      if (!raw) return out;
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed && parsed.transactions) ? parsed.transactions : (Array.isArray(parsed) ? parsed : []);
+      list.forEach(tx => {
+        const type = String(tx && tx.type || '').trim();
+        const cat = String(tx && (tx.category || tx.subCategory) || '').trim();
+        if (!(type === 'รายรับ' || type === 'income') || !cat.includes('ปันผล')) return;
+        const detail = String(tx.detail || tx.note || tx.description || '').trim();
+        const sym = normalizeCleanSymbol(detail);
+        if (!sym) return;
+        out.push({ sym, day: String(tx.date || '').slice(0, 10) });
+      });
+    } catch (e) {
+      console.warn('อ่านปันผลจาก cashflow ไม่สำเร็จ:', e);
+    }
+    return out;
   },
 
   renderTechnicalCharts(container) {
