@@ -214,6 +214,7 @@ var PerformanceSheetService = {
         year: y,
         ret: withPct.length ? (withPct.reduce((a, m) => a * (1 + m.pct / 100), 1) - 1) * 100 : null,
         amount: inYear.length ? inYear[inYear.length - 1].end : null,
+        cost: inYear.length ? inYear[inYear.length - 1].cost : null,
         monthCount: withPct.length,
         future: y > lastYear
       });
@@ -410,14 +411,19 @@ var PerformanceSheetService = {
     const currentYearNum = Number(String(state.today || '').slice(0, 4));
     const yearRows = state.years.map((y) => {
       const up = y.ret != null && y.ret >= 0;
-      const retCell = y.ret == null
-        ? '<td class="ps-num" title="ยังไม่มีมูลค่าต้นปีให้เทียบ — ปีนี้เริ่มมีข้อมูลราคาไม่ทันต้นปี"></td>'
-        : `<td class="ps-num" style="background:${up ? 'var(--up-soft)' : 'var(--down-soft)'};color:${up ? 'var(--up)' : 'var(--down)'};font-weight:700;">${up ? '+' : ''}${this.fmt(y.ret)}%</td>`;
+      const est = (y.ret == null && !y.future && y.amount != null && Number(y.cost) > 0)
+        ? ((Number(y.amount) / Number(y.cost)) - 1) * 100
+        : null;
+      const retCell = y.ret != null
+        ? `<td class="ps-num" style="background:${up ? 'var(--up-soft)' : 'var(--down-soft)'};color:${up ? 'var(--up)' : 'var(--down)'};font-weight:700;">${up ? '+' : ''}${this.fmt(y.ret)}%</td>`
+        : est != null
+          ? `<td class="ps-num" title="ประมาณการ: มูลค่าปลายปีเทียบต้นทุนสะสม เพราะไม่มีมูลค่าต้นปีจากราคาตลาด (ไม่รวมเงินปันผล)" style="background:var(--inset);color:${est >= 0 ? 'var(--up)' : 'var(--down)'};font-weight:700;">≈${est >= 0 ? '+' : ''}${this.fmt(est)}%</td>`
+          : '<td class="ps-num" title="ยังไม่มีมูลค่าต้นปีให้เทียบ — ไม่มีข้อมูลราคาเพียงพอ"></td>';
       const muted = y.future ? 'color:var(--txt-faint);' : '';
       const isThisYear = !y.future && y.year === currentYearNum;
       return `
         <tr style="${y.future ? 'opacity:.55;' : ''}">
-          <td style="white-space:nowrap;${muted}font-variant-numeric:tabular-nums;">${y.year + 543} / ${y.year}${isThisYear ? ' <span style="color:var(--accent);font-size:10px;font-weight:700;">ปีนี้ (YTD)</span>' : ''}</td>
+          <td style="white-space:nowrap;${muted}font-variant-numeric:tabular-nums;">${y.year + 543} / ${y.year}${est != null ? ' <span style="color:var(--txt-muted);font-size:10px;font-weight:700;">ประมาณการ</span>' : ''}${isThisYear ? ' <span style="color:var(--accent);font-size:10px;font-weight:700;">ปีนี้ (YTD)</span>' : ''}</td>
           ${retCell}
           <td class="ps-num" style="${muted}">${this.fmt(y.amount)}</td>
         </tr>`;
@@ -427,7 +433,7 @@ var PerformanceSheetService = {
     const cumUp = cum != null && cum >= 0;
     const firstPctMonth = state.months.find((m) => m.pct != null) || null;
     const curYearRow = state.years.find((y) => !y.future && y.year === currentYearNum) || null;
-    const nullRetYears = state.years.filter((y) => !y.future && y.ret == null && y.amount != null).map((y) => y.year + 543);
+    const approxYears = state.years.filter((y) => !y.future && y.ret == null && y.amount != null && Number(y.cost) > 0).map((y) => y.year + 543);
 
     return `
       <style id="ps-sheet-style">
@@ -477,7 +483,7 @@ var PerformanceSheetService = {
                 <tbody>${yearRows}</tbody>
               </table>
             </div>
-            ${nullRetYears.length ? `<div style="margin-top:6px;font-size:11px;color:var(--txt-faint);line-height:1.5;">ปี ${nullRetYears.join(', ')} คำนวณผลตอบแทนไม่ได้ เพราะยังไม่มีมูลค่าต้นปีให้เทียบ (ข้อมูลราคาเริ่มไม่ทันต้นปี) — แสดงเฉพาะมูลค่าปลายปี</div>` : ''}
+            ${approxYears.length ? `<div style="margin-top:6px;font-size:11px;color:var(--txt-faint);line-height:1.5;">ปี ${approxYears.join(', ')} เป็นค่าประมาณการ (≈) จากมูลค่าปลายปีเทียบต้นทุนสะสม เพราะไม่มีมูลค่าต้นปีจากราคาตลาดให้คิดแบบทบต้นรายเดือน — ไม่รวมเงินปันผล</div>` : ''}
           </div>
           <div style="width:230px;flex-shrink:0;background:var(--inset);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;justify-content:center;">
             <div style="font-size:11px;font-weight:800;color:var(--txt-muted);letter-spacing:.4px;">ผลตอบแทนสะสม</div>
