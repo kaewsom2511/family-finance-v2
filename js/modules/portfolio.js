@@ -1501,7 +1501,7 @@ var PortfolioModule = {
         this.currentTab = 'performance';
         window.location.hash = '#portfolio/performance';
         this.render();
-      } else if (txt.includes('ปันผลจริงรายตัว') || txt.includes('ปันผล')) {
+      } else if (txt.includes('ปันผลจริงรายตัว')) {
         e.preventDefault();
         this.currentTab = 'dividend';
         window.location.hash = '#portfolio/actual-yield';
