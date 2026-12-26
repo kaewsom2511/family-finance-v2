@@ -568,10 +568,51 @@ window.DebtModule = {
       let totalDebtAllCards = 0;
       let totalLimitAllCards = 0;
 
+      // ค่างวดจากสัญญาผ่อนชำระที่ผูกกับบัตรแต่ละใบและอยู่ในรอบบิลที่เลือก
+      const allDebts = this.getDebts();
+      const currentCycleYm = `${selYear}-${String(selMonth).padStart(2, '0')}`;
+      const getCardInstallments = (card) => {
+        const rows = [];
+        let total = 0;
+        allDebts.forEach(d => {
+          // ตรวจสอบว่าสัญญานี้ผูกกับบัตรใบนี้หรือไม่
+          const isDebtMatchCard = isTxMatchCard({ account: d.accountName, accountName: d.accountName }, card);
+          if (!isDebtMatchCard) return;
+
+          // ตรวจสอบช่วงเวลาผ่อนชำระ (startDate ถึง endDate)
+          const startYm = (d.startDate || '').slice(0, 7);
+          const endYm = (d.endDate || '').slice(0, 7);
+
+          if (currentCycleYm >= startYm && currentCycleYm <= endYm) {
+            // คำนวณลำดับงวดปัจจุบัน (เช่น งวดที่ 1/6)
+            const startParts = startYm.split('-');
+            const startYear = parseInt(startParts[0], 10) || selYear;
+            const startMonth = parseInt(startParts[1], 10) || selMonth;
+            const currentTermIndex = (selYear - startYear) * 12 + (selMonth - startMonth) + 1;
+            const safeTerm = Math.min(Math.max(1, currentTermIndex), d.totalMonths || 6);
+            const amt = Number(d.monthlyPayment || 0);
+
+            total += amt;
+            rows.push({
+              id: 'inst-' + d.id + '-' + currentCycleYm,
+              date: endCycleDate, // แสดง ณ วันสรุปยอดรอบบิล
+              type: 'ผ่อนชำระ',
+              category: 'แบ่งจ่ายรายเดือน',
+              amount: amt,
+              accountName: card.name,
+              desc: `${d.name} (ผ่อนชำระงวดที่ ${String(safeTerm).padStart(2, '0')}/${String(d.totalMonths || 6).padStart(2, '0')})`,
+              isInstallmentRow: true
+            });
+          }
+        });
+        return { rows, total };
+      };
+
       const cardStats = cards.map((c, idx) => {
         const txs = allTx.filter(t => isTxMatchCard(t, c) && t.date >= startCycleDate && t.date <= endCycleDate);
         const usedAmt = txs.reduce((sum, t) => sum + (t.type === 'รายจ่าย' || t.type === 'บิล' || t.type === 'หนี้สิน' ? Number(t.amount || 0) : -Number(t.amount || 0)), 0);
-        const netUsed = Math.max(0, usedAmt);
+        const inst = getCardInstallments(c);
+        const netUsed = Math.max(0, usedAmt + inst.total);
         totalDebtAllCards += netUsed;
         totalLimitAllCards += c.limit;
 
@@ -593,43 +634,9 @@ window.DebtModule = {
       let activeTxs = allTx.filter(t => isTxMatchCard(t, curCard) && t.type !== 'หนี้สิน' && t.date >= startCycleDate && t.date <= endCycleDate);
 
       // 2. ดึงค่างวดจากสัญญาผ่อนชำระ (Debts) ที่ตรงกับบัตรใบนี้และอยู่ในช่วงรอบบิล
-      const allDebts = this.getDebts();
-      const currentCycleYm = `${selYear}-${String(selMonth).padStart(2, '0')}`;
-      
-      const installmentRows = [];
-      let totalInstallmentAmt = 0;
-
-      allDebts.forEach(d => {
-        // ตรวจสอบว่าสัญญานี้ผูกกับบัตรใบนี้หรือไม่
-        const isDebtMatchCard = isTxMatchCard({ account: d.accountName, accountName: d.accountName }, curCard);
-        if (!isDebtMatchCard) return;
-
-        // ตรวจสอบช่วงเวลาผ่อนชำระ (startDate ถึง endDate)
-        const startYm = (d.startDate || '').slice(0, 7);
-        const endYm = (d.endDate || '').slice(0, 7);
-
-        if (currentCycleYm >= startYm && currentCycleYm <= endYm) {
-          // คำนวณลำดับงวดปัจจุบัน (เช่น งวดที่ 1/6)
-          const startParts = startYm.split('-');
-          const startYear = parseInt(startParts[0], 10) || selYear;
-          const startMonth = parseInt(startParts[1], 10) || selMonth;
-          const currentTermIndex = (selYear - startYear) * 12 + (selMonth - startMonth) + 1;
-          const safeTerm = Math.min(Math.max(1, currentTermIndex), d.totalMonths || 6);
-
-          totalInstallmentAmt += Number(d.monthlyPayment || 0);
-
-          installmentRows.push({
-            id: 'inst-' + d.id + '-' + currentCycleYm,
-            date: endCycleDate, // แสดง ณ วันสรุปยอดรอบบิล
-            type: 'ผ่อนชำระ',
-            category: 'แบ่งจ่ายรายเดือน',
-            amount: Number(d.monthlyPayment || 0),
-            accountName: curCard.name,
-            desc: `${d.name} (ผ่อนชำระงวดที่ ${String(safeTerm).padStart(2, '0')}/${String(d.totalMonths || 6).padStart(2, '0')})`,
-            isInstallmentRow: true
-          });
-        }
-      });
+      const curInstallments = getCardInstallments(curCard);
+      const installmentRows = curInstallments.rows;
+      const totalInstallmentAmt = curInstallments.total;
 
       // รวมรายการรูดปกติ + รายการค่างวดผ่อนประจำเดือน
       activeTxs = [...installmentRows, ...activeTxs];
