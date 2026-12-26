@@ -641,6 +641,41 @@ window.DebtModule = {
         return { rows, total };
       };
 
+      // รายการ "จ่ายบัตรเครดิต" ที่จ่ายเข้าบัตรใบนี้สำหรับรอบบิลที่เลือก
+      // งวดชำระของรอบบิล = หลังวันสรุปยอดของรอบนั้น ถึงวันสรุปยอดของรอบถัดไป
+      const getCardPayments = (card, stmt) => {
+        const sDay = parseInt(stmt, 10) || stmtDay;
+        const cardEnd = `${selYear}-${String(selMonth).padStart(2, '0')}-${String(sDay).padStart(2, '0')}`;
+        const nextRef = new Date(selYear, selMonth, 1);
+        const nextEnd = `${nextRef.getFullYear()}-${String(nextRef.getMonth() + 1).padStart(2, '0')}-${String(sDay).padStart(2, '0')}`;
+        const names = (card.accountMatchNames || [card.name]).map(n => String(n || '').toLowerCase().replace(/\s+/g, ' ').trim()).filter(Boolean);
+        return allTx.filter(t => {
+          if (!t) return false;
+          if (!['บิล', 'รายจ่าย', 'bill', 'expense'].includes(String(t.type || '').trim())) return false;
+          if (String(t.category || '').trim() !== 'จ่ายบัตรเครดิต') return false;
+          if ((parseFloat(t.amount) || 0) <= 0) return false;
+          const rawDate = String(t.date || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}/.test(rawDate)) return false;
+          const date = rawDate.slice(0, 10);
+          if (date <= cardEnd || date > nextEnd) return false;
+          const acc = String(t.account || t.accountName || '').toLowerCase();
+          if (/บัตร|เครดิต|credit/.test(acc)) return false;
+          const hay = [t.detail, t.desc, t.description, t.toAccount, t.accountName, t.account].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' ');
+          return names.some(n => hay.includes(n));
+        });
+      };
+
+      const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      const getPayStatus = (card) => {
+        const dDay = parseInt(card.dueDay, 10) || dueDay;
+        const cardDue = `${selYear}-${String(selMonth).padStart(2, '0')}-${String(dDay).padStart(2, '0')}`;
+        const payments = getCardPayments(card, card.statementDay);
+        const totalPaid = payments.reduce((s, t) => s + (parseFloat(t.amount) || 0), 0);
+        const latestDate = payments.map(t => String(t.date || '').slice(0, 10)).sort().pop() || null;
+        const daysLeft = Math.round((new Date(cardDue + 'T00:00:00') - new Date(todayIso + 'T00:00:00')) / 86400000);
+        return { paid: payments.length > 0, payments, totalPaid, latestDate, dueDate: cardDue, overdue: !payments.length && daysLeft < 0, daysLeft };
+      };
+
       const cardStats = cards.map((c, idx) => {
         const txs = allTx.filter(t => isTxMatchCard(t, c) && t.date >= startCycleDate && t.date <= endCycleDate);
         const usedAmt = txs.reduce((sum, t) => sum + (t.type === 'รายจ่าย' || t.type === 'บิล' || t.type === 'หนี้สิน' ? Number(t.amount || 0) : -Number(t.amount || 0)), 0);
@@ -655,6 +690,7 @@ window.DebtModule = {
           available: Math.max(0, c.limit - netUsed),
           utilPct: c.limit > 0 ? ((netUsed / c.limit) * 100).toFixed(1) : '0.0',
           txs: txs,
+          payStatus: getPayStatus(c),
           isActive: idx === activeIdx
         };
       });
@@ -687,6 +723,21 @@ window.DebtModule = {
 
       const netUsageTotal = Math.max(0, cardUsageTotal - creditRefundTotal);
 
+      // สถานะชำระของรอบบิลที่เลือก + แสดงรายการชำระในตาราง (ไม่นับรวมในยอดใช้บัตร)
+      const curPay = getPayStatus(curCard);
+      const curPayPartial = curPay.paid && curPay.totalPaid + 0.01 < netUsageTotal;
+      const paymentRows = curPay.payments.map(t => ({
+        id: 'pay-' + (t.id || (String(t.date || '').slice(0, 10) + '-' + t.amount)),
+        date: String(t.date || '').slice(0, 10),
+        type: 'ชำระบัตร',
+        category: 'จ่ายบัตรเครดิต',
+        amount: parseFloat(t.amount) || 0,
+        account: t.account || t.accountName || '-',
+        detail: t.detail || t.desc || t.description || '-',
+        isPaymentRow: true
+      }));
+      activeTxs = [...activeTxs, ...paymentRows];
+
       activeTxs.sort((a, b) => {
         if (this.sortField === 'amount') {
           const amtA = Number(a.amount || 0);
@@ -705,7 +756,15 @@ window.DebtModule = {
         return `<option value="${val}" ${isSel}>${thMonths[m - 1]} ${parts[0]}</option>`;
       }).join('');
 
-      const cardBoxesHtml = cardStats.map((c, idx) => `
+      const cardBoxesHtml = cardStats.map((c, idx) => {
+        const ps = c.payStatus || {};
+        const payPill = ps.paid
+          ? `✅ รอบ ${thMonths[selMonth - 1]} ชำระแล้ว${ps.latestDate ? ` · ${this.formatDateTh(ps.latestDate)}` : ''}`
+          : ps.overdue
+            ? `⚠️ รอบ ${thMonths[selMonth - 1]} เลยกำหนด ${this.formatDateTh(ps.dueDate)}`
+            : `⏳ รอบ ${thMonths[selMonth - 1]} ยังไม่ชำระ · ครบ ${this.formatDateTh(ps.dueDate)}`;
+        const payColor = ps.paid ? '#15803d' : ps.overdue ? '#b91c1c' : '#b45309';
+        return `
         <div class="cc-card-item" data-index="${idx}" style="background: ${c.theme}; border-radius: 14px; padding: 20px; color: var(--on-ink); box-shadow: ${c.isActive ? '0 8px 18px -2px rgba(0,0,0,0.25), 0 0 0 3px var(--accent)' : '0 4px 6px -1px rgba(0,0,0,0.1)'}; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; min-height: 215px; cursor: pointer; transform: ${c.isActive ? 'scale(1.015)' : 'none'}; transition: all 0.2s;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start;">
             <div>
@@ -739,28 +798,38 @@ window.DebtModule = {
             </div>
           </div>
 
-          <div style="background: rgba(0,0,0,0.25); border-radius: 8px; padding: 8px 12px; font-size: 11.5px; display: flex; justify-content: space-between; align-items: center;">
-            <div>📅 สรุปยอดรอบบิล: <strong>ทุกวันที่ ${c.statementDay}</strong></div>
-            <div>⏰ ครบกำหนดชำระ: <strong>ทุกวันที่ ${c.dueDay}</strong></div>
+          <div style="background: rgba(0,0,0,0.25); border-radius: 8px; padding: 8px 12px; font-size: 11.5px; display: flex; flex-direction: column; gap: 7px;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <div>📅 สรุปยอดรอบบิล: <strong>ทุกวันที่ ${c.statementDay}</strong></div>
+              <div>⏰ ครบกำหนดชำระ: <strong>ทุกวันที่ ${c.dueDay}</strong></div>
+            </div>
+            <div style="display: flex; justify-content: center;">
+              <span style="background: rgba(255,255,255,0.95); color: ${payColor}; border-radius: 20px; padding: 3px 11px; font-size: 11px; font-weight: 800; white-space: nowrap;">${payPill}</span>
+            </div>
           </div>
 
           <button class="btn-edit-cc-card" data-id="${c.id}" style="margin-top: 10px; width: 100%; background: rgba(255,255,255,0.95); color: var(--solid-ink); border: none; padding: 7px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">
             ✏️ แก้ไขวงเงินและรอบบิล
           </button>
         </div>
-      `).join('');
+      `;
+      }).join('');
 
       const rowsHtml = activeTxs.map(t => {
         const isExpense = t.type === 'รายจ่าย' || t.type === 'หนี้สิน';
         const isBill = t.type === 'บิล';
         const isIncome = t.type === 'รายรับ' || t.type === 'เงินคืน';
         const isInstallment = t.type === 'ผ่อนชำระ';
+        const isPayment = t.isPaymentRow === true;
 
         let badgeBg = 'var(--down-soft)';
         let badgeColor = 'var(--down)';
         let typeLabel = t.type || 'รายจ่าย';
 
-        if (isInstallment) {
+        if (isPayment) {
+          badgeBg = 'var(--up-soft-3)';
+          badgeColor = 'var(--up-2)';
+        } else if (isInstallment) {
           badgeBg = 'var(--warn-soft-2)';
           badgeColor = 'var(--orange)';
         } else if (isIncome) {
@@ -771,8 +840,8 @@ window.DebtModule = {
           badgeColor = 'var(--warn)';
         }
 
-        const amtSign = isIncome ? `+${fmt(t.amount)}` : `-${fmt(t.amount)}`;
-        const amtColor = isIncome ? 'var(--up-2)' : 'var(--down)';
+        const amtSign = (isIncome || isPayment) ? `+${fmt(t.amount)}` : `-${fmt(t.amount)}`;
+        const amtColor = (isIncome || isPayment) ? 'var(--up-2)' : 'var(--down)';
 
         return `
           <tr style="border-bottom: 1px solid var(--line-soft); transition: background 0.15s;" onmouseover="this.style.background='var(--panel-2)'" onmouseout="this.style.background='transparent'">
@@ -867,6 +936,33 @@ window.DebtModule = {
                 </div>
               </div>
             </div>
+
+            ${(() => {
+              const cycleLabel = `${thMonths[selMonth - 1]} ${selYear}`;
+              const sc = curPay.paid
+                ? { bg: 'var(--up-soft)', border: 'var(--up-line)', color: 'var(--up-2)' }
+                : curPay.overdue
+                  ? { bg: 'var(--down-soft)', border: 'var(--down-line)', color: 'var(--down)' }
+                  : { bg: 'var(--warn-soft)', border: 'var(--warn-line)', color: 'var(--warn-3)' };
+              const mainText = curPay.paid
+                ? `✅ ชำระรอบบิล ${cycleLabel} แล้ว · ${this.formatDateTh(curPay.latestDate)}${curPay.totalPaid ? ` · ฿${fmt(curPay.totalPaid)}` : ''}`
+                : curPay.overdue
+                  ? `⚠️ ยังไม่พบการชำระรอบบิล ${cycleLabel} · เลยกำหนด ${this.formatDateTh(curPay.dueDate)} แล้ว ${Math.abs(curPay.daysLeft)} วัน`
+                  : curPay.daysLeft === 0
+                    ? `⏳ ยังไม่พบการชำระรอบบิล ${cycleLabel} · ครบกำหนดวันนี้ (${this.formatDateTh(curPay.dueDate)})`
+                    : `⏳ ยังไม่พบการชำระรอบบิล ${cycleLabel} · ครบกำหนด ${this.formatDateTh(curPay.dueDate)} (อีก ${curPay.daysLeft} วัน)`;
+              const subText = curPay.paid
+                ? (curPayPartial
+                    ? `ชำระบางส่วน · ยอดใช้สุทธิรอบนี้ ฿${fmt(netUsageTotal)}`
+                    : `ชำระครบตามยอดใช้สุทธิรอบนี้ (฿${fmt(netUsageTotal)})`)
+                : 'ตรวจจากรายการประเภท "จ่ายบัตรเครดิต" ที่บันทึกไว้';
+              return `
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border: 1px solid ${sc.border}; background: ${sc.bg}; border-radius: 10px; padding: 11px 14px; margin-bottom: 16px;">
+                  <div style="font-size: 13px; font-weight: 800; color: ${sc.color};">${mainText}</div>
+                  <div style="font-size: 11.5px; font-weight: 600; color: var(--txt-muted);">${subText}</div>
+                </div>
+              `;
+            })()}
 
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 20px;">
               <div style="border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel-flat);">
