@@ -524,20 +524,35 @@ window.DebtModule = {
         return matchKeywords.some(kw => targetAcc.includes(kw) || (card.name && targetAcc.includes(card.name.toLowerCase())));
       };
 
-      const currentYear = 2026;
-      const currentMonth = 10;
-      let selYear = currentYear;
-      let selMonth = currentMonth;
-
-      const selCycleMonth = (typeof CreditCardModule !== 'undefined') ? CreditCardModule.selectedCycleMonth : null;
-      if (selCycleMonth) {
-        const parts = selCycleMonth.split('-');
-        selYear = parseInt(parts[0], 10);
-        selMonth = parseInt(parts[1], 10);
-      }
-
       const stmtDay = curCard ? curCard.statementDay : 10;
       const dueDay = curCard ? curCard.dueDay : 30;
+
+      // เดือนรอบบิลล่าสุด = เดือนนี้ถ้าเลยวันตัดรอบแล้ว ไม่งั้นเป็นเดือนก่อนหน้า
+      const today = new Date();
+      const latestRef = new Date(today.getFullYear(), today.getMonth(), 1);
+      if (today.getDate() < stmtDay) latestRef.setMonth(latestRef.getMonth() - 1);
+      const latestYm = `${latestRef.getFullYear()}-${String(latestRef.getMonth() + 1).padStart(2, '0')}`;
+
+      // 12 เดือนย้อนหลัง + เดือนของรอบบิลที่มีรายการจริงของบัตรนี้
+      const monthSet = {};
+      for (let i = 0; i < 12; i++) {
+        const d = new Date(latestRef.getFullYear(), latestRef.getMonth() - i, 1);
+        monthSet[`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`] = true;
+      }
+      allTx.filter(t => isTxMatchCard(t, curCard)).forEach(t => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t.date || ''));
+        if (!m) return;
+        let ty = parseInt(m[1], 10);
+        let tm = parseInt(m[2], 10);
+        if (parseInt(m[3], 10) > stmtDay) { tm += 1; if (tm > 12) { tm = 1; ty += 1; } }
+        monthSet[`${ty}-${String(tm).padStart(2, '0')}`] = true;
+      });
+      const monthOptions = Object.keys(monthSet).sort().reverse();
+
+      let selYm = (typeof CreditCardModule !== 'undefined') ? CreditCardModule.selectedCycleMonth : null;
+      if (!selYm || monthOptions.indexOf(selYm) === -1) selYm = latestYm;
+      let selYear = parseInt(selYm.split('-')[0], 10);
+      let selMonth = parseInt(selYm.split('-')[1], 10);
 
       let prevMonth = selMonth - 1;
       let prevYear = selYear;
@@ -641,14 +656,13 @@ window.DebtModule = {
         return new Date(b.date) - new Date(a.date);
       });
 
-      const monthOptionsHtml = [-2, -1, 0, 1].map(offset => {
-        const d = new Date(currentYear, currentMonth - 1 + offset, 1);
-        const y = d.getFullYear();
-        const m = d.getMonth() + 1;
-        const val = `${y}-${String(m).padStart(2, '0')}`;
-        const thMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-        const isSel = (val === `${selYear}-${String(selMonth).padStart(2, '0')}`) ? 'selected' : '';
-        return `<option value="${val}" ${isSel}>${thMonths[m-1]} ${y}</option>`;
+      const thMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      const selYmStr = `${selYear}-${String(selMonth).padStart(2, '0')}`;
+      const monthOptionsHtml = monthOptions.map(val => {
+        const parts = val.split('-');
+        const m = parseInt(parts[1], 10);
+        const isSel = (val === selYmStr) ? 'selected' : '';
+        return `<option value="${val}" ${isSel}>${thMonths[m - 1]} ${parts[0]}</option>`;
       }).join('');
 
       const cardBoxesHtml = cardStats.map((c, idx) => `
