@@ -122,19 +122,53 @@ window.DebtModule = {
 
   init() {
     this.checkHash();
-    this.bindEvents();
+    if (!this._eventsBound) {
+      this._eventsBound = true;
+      this.bindEvents();
+    }
     if (typeof CreditCardModule !== 'undefined' && CreditCardModule.init) {
       CreditCardModule.init();
     }
   },
 
+  // คืน true เมื่อ hash ปัจจุบันเป็นหน้าหนี้สิน/บัตร (ใช้ให้ hashchange รู้ว่าควรวาดซ้ำไหม)
   checkHash() {
-    const hash = window.location.hash || '';
+    const hash = (window.location.hash || '').toLowerCase();
     if (hash === '#debts' || hash === '#debts-list' || hash === '#installments') {
       this.activeViewTab = 'debts';
-    } else {
+      return true;
+    }
+    if (hash === '#bills' || hash === '#bill') {
+      this.activeViewTab = 'bills';
+      return true;
+    }
+    if (hash === '#credit-cards' || hash === '#credit-card') {
+      this.activeViewTab = 'cards';
+      return true;
+    }
+    if (this.activeViewTab === 'debts' || this.activeViewTab === 'bills') {
       this.activeViewTab = 'cards';
     }
+    return false;
+  },
+
+  // สลับแท็บพร้อมอัปเดต hash ใน URL เพื่อให้ refresh แล้วอยู่แท็บเดิม (replaceState ไม่ทำให้ยิง hashchange ซ้ำ)
+  switchTab(view) {
+    if (!view) return;
+    const hashMap = { cards: '#credit-cards', debts: '#debts', bills: '#bills' };
+    const targetHash = hashMap[view];
+    const curHash = (window.location.hash || '').toLowerCase();
+    const hashMatches = !targetHash || curHash === targetHash;
+    if (this.activeViewTab === view && hashMatches) return;
+    this.activeViewTab = view;
+    if (targetHash && !hashMatches) {
+      try {
+        window.history.replaceState(null, '', targetHash);
+      } catch (e) {
+        window.location.hash = targetHash;
+      }
+    }
+    this.render();
   },
 
   getDebts() {
@@ -211,8 +245,7 @@ window.DebtModule = {
     document.addEventListener('click', (e) => {
       const viewTabBtn = e.target.closest('.debt-main-tab');
       if (viewTabBtn) {
-        this.activeViewTab = viewTabBtn.dataset.view;
-        this.render();
+        this.switchTab(viewTabBtn.dataset.view);
         return;
       }
 

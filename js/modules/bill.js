@@ -762,7 +762,10 @@ const BillModule = {
       if (action === 'add') { this.openEditModal(null); return; }
       if (action === 'pay') { this.openMarkPaidModal(id); return; }
       if (action === 'open-bills') {
-        if (typeof DebtModule !== 'undefined') { DebtModule.activeViewTab = 'bills'; DebtModule.render(); }
+        if (typeof DebtModule !== 'undefined') {
+          if (typeof DebtModule.switchTab === 'function') DebtModule.switchTab('bills');
+          else { DebtModule.activeViewTab = 'bills'; DebtModule.render(); }
+        }
         const host = document.getElementById('bills-view-container');
         if (!host) window.location.href = 'cashflow.html#bills';
         else host.scrollIntoView({ behavior: 'smooth', block: 'start' });

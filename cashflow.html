@@ -163,7 +163,7 @@
           </li>
 
           <li>
-            <a href="cashflow.html#debts" class="sidebar-link" id="nav-debts">
+            <a href="cashflow.html#credit-cards" class="sidebar-link" id="nav-debts">
               <span class="sidebar-icon">💳</span> หนี้สินและบัตรเครดิต
             </a>
           </li>
@@ -216,9 +216,9 @@
   <script>window.__WEALTHPORT_EMBED = 'cashflow';</script>
   <script src="js/modules/portfolio.js"></script>
   <script src="js/modules/cashflow.js?v=9539da5"></script>
-  <script src="js/modules/creditcard.js"></script>
-  <script src="js/modules/debt.js?v=20261226b"></script>
-  <script src="js/modules/bill.js"></script>
+  <script src="js/modules/creditcard.js?v=20261226c"></script>
+  <script src="js/modules/debt.js?v=20261226c"></script>
+  <script src="js/modules/bill.js?v=20261226c"></script>
   <script src="js/modules/backup.js"></script>
 
   <!-- 3. สคริปต์ควบคุมการเปลี่ยนหน้าและเมนูย่อย -->
@@ -241,7 +241,7 @@
         document.getElementById('nav-annual')?.classList.add('active');
       } else if (hash === '#banking') {
         document.getElementById('nav-banking')?.classList.add('active');
-      } else if (hash === '#debts' || hash === '#credit-cards') {
+      } else if (hash === '#debts' || hash === '#credit-cards' || hash === '#bills' || hash.includes('debt')) {
         document.getElementById('nav-debts')?.classList.add('active');
       } else {
         document.getElementById('nav-cashflow')?.classList.add('active');
@@ -253,7 +253,7 @@
       const hash = window.location.hash || '';
       const contentArea = document.getElementById('content-area');
 
-      if (hash === '#debts' || hash === '#credit-cards' || hash.includes('debt')) {
+      if (hash === '#debts' || hash === '#credit-cards' || hash === '#bills' || hash.includes('debt') || hash.includes('credit-card')) {
         setTimeout(() => {
           if (contentArea) contentArea.innerHTML = '';
           if (typeof DebtModule !== 'undefined') {

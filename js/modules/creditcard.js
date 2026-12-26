@@ -91,6 +91,8 @@ const CreditCardModule = {
   ],
 
   init() {
+    if (this._eventsBound) return;
+    this._eventsBound = true;
     this.bindEvents();
   },
 
@@ -175,8 +177,8 @@ const CreditCardModule = {
       if (mainTabBtn) {
         const view = mainTabBtn.dataset.view;
         if (typeof DebtModule !== 'undefined') {
-          DebtModule.activeViewTab = view;
-          DebtModule.render();
+          if (typeof DebtModule.switchTab === 'function') DebtModule.switchTab(view);
+          else { DebtModule.activeViewTab = view; DebtModule.render(); }
         }
         return;
       }
