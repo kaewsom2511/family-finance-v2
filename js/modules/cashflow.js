@@ -2898,29 +2898,76 @@ var CashFlowModule = {
 
     // รายการเดือนภาษาไทยย้อนหลัง
     var thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-    var selectedMonthVal = window._selectedCreditCardMonth || self.selectedMonth || '2026-10';
-    
-    var monthOptionsHtml = '';
-    var dateCursor = new Date(2026, 10, 1); // เริ่มจาก พ.ย. 2026
-    for (var mi = 0; mi < 4; mi++) {
-      var dY = dateCursor.getFullYear();
-      var dM = String(dateCursor.getMonth() + 1).padStart(2, '0');
-      var ymVal = dY + '-' + dM;
-      var labelMonth = thaiMonths[dateCursor.getMonth()] + ' ' + dY;
-      monthOptionsHtml += '<option value="' + ymVal + '" ' + (selectedMonthVal === ymVal ? 'selected' : '') + '>' + labelMonth + '</option>';
-      dateCursor.setMonth(dateCursor.getMonth() - 1);
-    }
+    var cutOffDay = activeCardData.cutOffDay;
+    var normalizeDate = function(dStr) {
+      var s = String(dStr || '').trim();
+      if (s.includes('/')) {
+        var p = s.split('/');
+        if (p.length === 3) {
+          if (p[2].length === 4) return p[2] + '-' + p[1].padStart(2, '0') + '-' + p[0].padStart(2, '0');
+          if (p[0].length === 4) return p[0] + '-' + p[1].padStart(2, '0') + '-' + p[2].padStart(2, '0');
+        }
+      }
+      return s.slice(0, 10);
+    };
+    var fmtD = function(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
 
-    // กรองรายการธุรกรรมจริงตามบัตรและเดือน
+    // เดือนรอบบิลล่าสุด = เดือนนี้ถ้าเลยวันตัดรอบแล้ว ไม่งั้นเป็นเดือนก่อนหน้า
+    var today = new Date();
+    var latestMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    if (today.getDate() < cutOffDay) latestMonthDate.setMonth(latestMonthDate.getMonth() - 1);
+    var latestYm = latestMonthDate.getFullYear() + '-' + String(latestMonthDate.getMonth() + 1).padStart(2, '0');
+
     var activeTxList = (activeCardData && Array.isArray(activeCardData.txList)) ? activeCardData.txList : [];
+
+    var monthSet = {};
+    for (var mi = 0; mi < 12; mi++) {
+      var cursor = new Date(latestMonthDate.getFullYear(), latestMonthDate.getMonth() - mi, 1);
+      monthSet[cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0')] = true;
+    }
+    activeTxList.forEach(function(t) {
+      var iso = normalizeDate(t.date);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return;
+      var dp = iso.split('-');
+      var td = new Date(parseInt(dp[0], 10), parseInt(dp[1], 10) - 1, parseInt(dp[2], 10));
+      var cy = td.getFullYear();
+      var cm = td.getMonth() + 1;
+      if (td.getDate() > cutOffDay) { cm += 1; if (cm > 12) { cm = 1; cy += 1; } }
+      monthSet[cy + '-' + String(cm).padStart(2, '0')] = true;
+    });
+    var monthOptions = Object.keys(monthSet).sort().reverse();
+
+    var selectedMonthVal = window._selectedCreditCardMonth || latestYm;
+    if (monthOptions.indexOf(selectedMonthVal) === -1) selectedMonthVal = latestYm;
+
+    // รอบบิล: วันตัดรอบเดือนก่อน + 1 ถึงวันตัดรอบเดือนที่เลือก
+    var selParts = selectedMonthVal.split('-');
+    var cY = parseInt(selParts[0], 10);
+    var cM = parseInt(selParts[1], 10);
+    var prevMonthDate = new Date(cY, cM - 2, cutOffDay + 1);
+    var curMonthDate = new Date(cY, cM - 1, cutOffDay);
+    var dueDate = new Date(cY, cM - 1, activeCardData.dueDay);
+    var rangeStr = fmtD(prevMonthDate) + ' - ' + fmtD(curMonthDate);
+    var dueStr = fmtD(dueDate);
+    
+    var monthOptionsHtml = monthOptions.map(function(ym) {
+      var p = ym.split('-');
+      var labelMonth = thaiMonths[parseInt(p[1], 10) - 1] + ' ' + p[0];
+      return '<option value="' + ym + '" ' + (selectedMonthVal === ym ? 'selected' : '') + '>' + labelMonth + '</option>';
+    }).join('');
+
+    // กรองรายการธุรกรรมจริงตามบัตรและช่วงรอบบิล
+    var cycleStartStr = fmtD(prevMonthDate);
+    var cycleEndStr = fmtD(curMonthDate);
     var displayTxList = activeTxList.filter(function(t) {
-      if (!selectedMonthVal) return true;
-      var tDate = String(t.date || '').replace(/\//g, '-');
-      return tDate.startsWith(selectedMonthVal);
+      var iso = normalizeDate(t.date);
+      return iso >= cycleStartStr && iso <= cycleEndStr;
     });
 
     displayTxList.sort(function(a, b) {
-      return (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0);
+      return normalizeDate(b.date).localeCompare(normalizeDate(a.date));
     });
 
     // คำนวณสรุป 4 กล่อง
@@ -2937,20 +2984,6 @@ var CashFlowModule = {
       billedCredits = 15.00;
     }
     var billedNet = Math.max(0, billedExpenses - billedCredits);
-
-    // รอบบิล
-    var curParts = selectedMonthVal.split('-');
-    var cY = parseInt(curParts[0], 10);
-    var cM = parseInt(curParts[1], 10);
-    var prevMonthDate = new Date(cY, cM - 2, activeCardData.cutOffDay + 1);
-    var curMonthDate = new Date(cY, cM - 1, activeCardData.cutOffDay);
-    var dueDate = new Date(cY, cM - 1, activeCardData.dueDay);
-
-    var fmtD = function(d) {
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    };
-    var rangeStr = fmtD(prevMonthDate) + ' - ' + fmtD(curMonthDate);
-    var dueStr = fmtD(dueDate);
 
     // โครงสร้าง HTML
     var html = '<div style="width: 100%; max-width: 1200px; margin: 0 auto; text-align: left; font-family: \'Sarabun\', sans-serif;">'
