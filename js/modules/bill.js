@@ -203,10 +203,19 @@ const BillModule = {
 
     const store = this.getStore();
     const trackedKeys = new Set(store.schedules.map((s) => s.key).filter(Boolean));
+    // รายการ "จ่ายบัตรเครดิต" ของบัตรที่ติดตามอยู่แล้ว ไม่ต้องเสนอซ้ำเป็นบิลใหม่
+    const cardNames = [];
+    this.getCardSchedules().forEach((cs) => (cs.matchNames || []).forEach((n) => cardNames.push(n)));
+    const isTrackedCardPayment = (g) => {
+      if (String(g.category || '').trim() !== 'จ่ายบัตรเครดิต') return false;
+      const detail = this.normText(g.detail);
+      return !!detail && cardNames.some((n) => n && detail.includes(n));
+    };
 
     return Object.values(groups)
       .filter((g) => g.samples.length >= this.MIN_SAMPLES)
       .filter((g) => !trackedKeys.has(g.key) && !store.dismissed.includes(g.key))
+      .filter((g) => !isTrackedCardPayment(g))
       .map((g) => {
         const sorted = g.samples.slice().sort((a, b) => (a.date < b.date ? -1 : 1));
         const gaps = [];
@@ -270,7 +279,7 @@ const BillModule = {
 
   // "จ่ายแล้ว" อ่านจากประวัติรายการเสมอ (เก็บเฉพาะรอบ/วันที่ไว้ ไม่เก็บยอดจ่าย)
   // ยอมรับทั้งประเภท "บิล" และ "รายจ่าย" เพราะบางบ้านบันทึกบิลเป็นรายจ่ายธรรมดา
-  lastPaymentDate(schedule) {
+  paymentDates(schedule) {
     const PAYABLE_TYPES = ['บิล', 'รายจ่าย', 'bill', 'expense'];
     const target = this.normText(schedule.name);
     const matches = this.getTransactions().filter((t) => {
@@ -286,8 +295,12 @@ const BillModule = {
       const detail = this.normText(this.txDetail(t));
       return !detail || detail === target || detail.includes(target) || target.includes(detail);
     });
-    if (!matches.length) return null;
-    return matches.map((t) => String(t.date).slice(0, 10)).sort().pop();
+    return Array.from(new Set(matches.map((t) => String(t.date).slice(0, 10)))).sort();
+  },
+
+  lastPaymentDate(schedule) {
+    const dates = this.paymentDates(schedule);
+    return dates.length ? dates[dates.length - 1] : null;
   },
 
   // ----------------------------------------------------
@@ -343,20 +356,48 @@ const BillModule = {
   // คืนสถานะรอบถัดไปของบิลหนึ่งรายการเทียบกับวันนี้
   dueState(schedule, todayIso) {
     const today = todayIso || this.todayIso();
-    const lastPaid = schedule.lastPaidDate !== undefined
-      ? schedule.lastPaidDate
-      : this.lastPaymentDate(schedule);
+    const payDates = schedule.lastPaidDate !== undefined
+      ? (schedule.lastPaidDate ? [String(schedule.lastPaidDate).slice(0, 10)] : [])
+      : this.paymentDates(schedule);
+    const lastPaid = payDates.length ? payDates[payDates.length - 1] : null;
     // กรอบมองข้างหน้าต้องยาวพอสำหรับรอบปี/รอบไตรมาส ไม่งั้นบิลประเภทนี้จะหาวันครบถัดไปไม่เจอ
     const forwardDays = { annual: 400, quarterly: 130 }[schedule.cadence] || (this.HORIZON_DAYS + 15);
-    const start = this.addMonthsIso(today, -13);
-    const end = this.addDaysIso(today, forwardDays);
-    const occ = this.occurrencesInRange(
+    // เผื่อรอบหัว/ท้ายไว้กำหนดขอบเขตการจ่ายล่วงหน้า (early) หรือจ่ายช้า (late)
+    const start = this.addMonthsIso(today, -16);
+    const end = this.addDaysIso(today, forwardDays + 40);
+    const occAll = this.occurrencesInRange(
       { ...schedule, lastPaidDate: lastPaid },
       start,
       end
     );
-    // บิลที่ยังไม่เคยมีประวัติจ่าย: เริ่มนับจากวันนี้เป็นต้นไป ห้ามบอกว่าเป็นหนี้ค้างย้อนหลัง
-    const unpaid = occ.filter((o) => (lastPaid ? o > lastPaid : o >= today));
+    const evalStart = this.addMonthsIso(today, -13);
+    const evalEnd = this.addDaysIso(today, forwardDays);
+    const inEval = (o) => o >= evalStart && o <= evalEnd;
+
+    // จ่ายก่อนวันครบกำหนด (เช่น จ่ายวันที่ 27 สำหรับบิลครบ 30) ให้นับเป็นของรอบนั้น
+    // เงินจ่ายแต่ละครั้งจับคู่กับรอบที่ยังไม่ถูกจ่ายซึ่งวันครบกำหนดใกล้ที่สุด (เท่ากันเลือกวันเก่ากว่า)
+    const settled = new Array(occAll.length).fill(false);
+    payDates.forEach((p) => {
+      let bestIdx = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < occAll.length; i++) {
+        if (settled[i]) continue;
+        const dist = Math.abs(this.daysBetween(p, occAll[i]));
+        if (dist < bestDist) { bestDist = dist; bestIdx = i; }
+      }
+      if (bestIdx !== -1) settled[bestIdx] = true;
+    });
+    const firstSettled = settled.indexOf(true);
+
+    let unpaid;
+    if (!payDates.length) {
+      // บิลที่ยังไม่เคยมีประวัติจ่าย: เริ่มนับจากวันนี้เป็นต้นไป ห้ามบอกว่าเป็นหนี้ค้างย้อนหลัง
+      unpaid = occAll.filter((o) => o >= today && inEval(o));
+    } else if (firstSettled === -1) {
+      unpaid = occAll.filter((o, i) => !settled[i] && o > lastPaid && inEval(o));
+    } else {
+      unpaid = occAll.filter((o, i) => !settled[i] && i >= firstSettled && inEval(o));
+    }
     const nextDue = unpaid.length ? unpaid[0] : null;
     const days = nextDue ? this.daysBetween(today, nextDue) : null;
     const missed = unpaid.filter((o) => o <= today).length;
