@@ -233,6 +233,131 @@ window.DebtModule = {
       localStorage.setItem(ctx.storageKey, JSON.stringify(debts));
     } catch (e) {}
   },
+  // สัญญาผ่อนที่ผูกบัตรเครดิต: นับ "เดือน" ที่จ่ายแล้วจากรอบบิลบัตรที่มีรายการ "จ่ายบัตรเครดิต"
+  // เช่น รอบ ธ.ค. ถูกชำระแล้ว → ค่างวดที่เรียกเก็บในรอบนั้นนับเป็น 1 งวด
+  withCardPaidProgress(debts) {
+    if (!Array.isArray(debts) || !debts.length) return debts;
+    if (typeof CreditCardModule === 'undefined' || typeof CreditCardModule.getCardConfigs !== 'function') return debts;
+    let cards = [];
+    let allTx = [];
+    try {
+      cards = CreditCardModule.getCardConfigs() || [];
+      const st = CreditCardModule.getState();
+      allTx = Array.isArray(st.transactions) ? st.transactions : [];
+    } catch (e) {
+      return debts;
+    }
+    if (!cards.length || !allTx.length) return debts;
+
+    const isTxMatchCard = (t, card) => {
+      if (!card || !t) return false;
+      if (t.accountId && t.accountId === card.id) return true;
+      const targetAcc = (t.account || t.accountName || '').toLowerCase().trim();
+      const matchKeywords = (card.accountMatchNames || [card.name]).map(n => String(n || '').toLowerCase());
+      return matchKeywords.some(kw => kw && targetAcc.includes(kw));
+    };
+    const normTxt = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const cycleYmOfDate = (card, dateStr) => {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || '').trim());
+      if (!m) return '';
+      const sDay = parseInt(card.statementDay, 10) || 10;
+      let y = parseInt(m[1], 10);
+      let mo = parseInt(m[2], 10);
+      if (parseInt(m[3], 10) > sDay) { mo += 1; if (mo > 12) { mo = 1; y += 1; } }
+      return `${y}-${String(mo).padStart(2, '0')}`;
+    };
+    const ymIdx = (ym) => parseInt(ym.slice(0, 4), 10) * 12 + (parseInt(ym.slice(5, 7), 10) - 1);
+    const ymFromIdx = (i) => `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+    const round2 = (n) => Math.round(n * 100) / 100;
+
+    const usedOpeningIds = new Set();
+    allTx.forEach(t => { if (t && t.debtOpening && t.id) usedOpeningIds.add(t.id); });
+
+    return debts.map(d => {
+      if (!d || d.isClosed) return d;
+      const debtCard = cards.find(c => isTxMatchCard({ account: d.accountName, accountName: d.accountName }, c));
+      if (!debtCard) return d;
+
+      let openingTx = allTx.find(t => t && t.debtOpening && t.contractId && t.contractId === d.id) || null;
+      if (!openingTx) {
+        const totalDebt = parseFloat(d.totalDebt) || 0;
+        if (totalDebt > 0) {
+          const dName = normTxt(d.name);
+          const dStart = String(d.startDate || '').slice(0, 10);
+          const startMs = /^\d{4}-\d{2}-\d{2}$/.test(dStart) ? new Date(dStart + 'T00:00:00').getTime() : NaN;
+          openingTx = allTx.find(t => {
+            if (!t || !t.id || usedOpeningIds.has(t.id) || t.debtOpening) return false;
+            if (t.type && t.type !== 'รายจ่าย' && t.type !== 'บิล') return false;
+            if (!isTxMatchCard(t, debtCard)) return false;
+            if (Math.abs((parseFloat(t.amount) || 0) - totalDebt) > 1) return false;
+            const rawDate = String(t.date || '').trim();
+            if (!/^\d{4}-\d{2}-\d{2}/.test(rawDate)) return false;
+            const txMs = new Date(rawDate.slice(0, 10) + 'T00:00:00').getTime();
+            const dateNear = !isNaN(startMs) && Math.abs(txMs - startMs) <= 14 * 86400000;
+            const txDesc = normTxt([t.detail, t.desc, t.description].filter(Boolean).join(' '));
+            const nameHit = !!(dName && txDesc && (txDesc.includes(dName) || dName.includes(txDesc)));
+            return dateNear || nameHit;
+          }) || null;
+        }
+      }
+
+      const rawStartYm = (d.startDate || '').slice(0, 7);
+      const openingYm = openingTx ? cycleYmOfDate(debtCard, openingTx.date) : '';
+      const startYm = openingYm || rawStartYm;
+      if (!/^\d{4}-\d{2}$/.test(startYm)) return d;
+      const terms = parseInt(d.totalMonths, 10) || 0;
+      const deriveEndYm = (baseYm) => {
+        if (terms <= 0) return baseYm;
+        return ymFromIdx(ymIdx(baseYm) + terms - 1);
+      };
+      let endYm = (d.endDate || '').slice(0, 7);
+      if (openingYm && openingYm !== rawStartYm) endYm = deriveEndYm(startYm);
+      else if (!/^\d{4}-\d{2}$/.test(endYm)) endYm = deriveEndYm(startYm);
+      if (!/^\d{4}-\d{2}$/.test(endYm)) return d;
+
+      const sDay = parseInt(debtCard.statementDay, 10) || 10;
+      const now = new Date();
+      const latestRef = new Date(now.getFullYear(), now.getMonth(), 1);
+      if (now.getDate() < sDay) latestRef.setMonth(latestRef.getMonth() - 1);
+      const latestYm = `${latestRef.getFullYear()}-${String(latestRef.getMonth() + 1).padStart(2, '0')}`;
+      const names = (debtCard.accountMatchNames || [debtCard.name]).map(n => normTxt(n)).filter(Boolean);
+      const endLimitIdx = Math.min(ymIdx(endYm), ymIdx(latestYm));
+      let paidCycles = 0;
+      for (let i = ymIdx(startYm); i <= endLimitIdx; i++) {
+        const cycleEnd = `${ymFromIdx(i)}-${String(sDay).padStart(2, '0')}`;
+        const nextEnd = `${ymFromIdx(i + 1)}-${String(sDay).padStart(2, '0')}`;
+        const hasPay = allTx.some(t => {
+          if (!t) return false;
+          if (!['บิล', 'รายจ่าย', 'bill', 'expense'].includes(String(t.type || '').trim())) return false;
+          if (String(t.category || '').trim() !== 'จ่ายบัตรเครดิต') return false;
+          if ((parseFloat(t.amount) || 0) <= 0) return false;
+          const rawDate = String(t.date || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}/.test(rawDate)) return false;
+          const date = rawDate.slice(0, 10);
+          if (date <= cycleEnd || date > nextEnd) return false;
+          const acc = String(t.account || t.accountName || '').toLowerCase();
+          if (/บัตร|เครดิต|credit/.test(acc)) return false;
+          const hay = [t.detail, t.desc, t.description, t.toAccount, t.accountName, t.account].filter(Boolean).join(' ').toLowerCase().replace(/\s+/g, ' ');
+          return names.some(n => hay.includes(n));
+        });
+        if (hasPay) paidCycles++;
+      }
+      if (paidCycles <= 0) return d;
+
+      const storedPaidMonths = parseInt(d.paidMonths, 10) || 0;
+      const derivedMonths = terms > 0 ? Math.min(paidCycles, terms) : paidCycles;
+      if (derivedMonths <= storedPaidMonths) return d;
+      const totalDebt = parseFloat(d.totalDebt) || 0;
+      const monthly = parseFloat(d.monthlyPayment) || 0;
+      const derivedAmt = round2(monthly * derivedMonths);
+      return {
+        ...d,
+        paidMonths: derivedMonths,
+        paidAmount: Math.max(parseFloat(d.paidAmount) || 0, totalDebt > 0 ? Math.min(totalDebt, derivedAmt) : derivedAmt)
+      };
+    });
+  },
+
 
   formatDateTh(dateStr) {
     if (!dateStr) return '-';
@@ -1084,7 +1209,7 @@ window.DebtModule = {
     // ----------------------------------------------------
     // โหมด 2: สัญญาผ่อนชำระ & หนี้สิน
     // ----------------------------------------------------
-    const debts = this.getDebts();
+    const debts = this.withCardPaidProgress(this.getDebts());
     const activeDebts = debts.filter(d => !d.isClosed);
     const totalRemainingDebt = activeDebts.reduce((sum, d) => sum + Math.max(0, d.totalDebt - d.paidAmount), 0);
     const totalMonthlyBurden = activeDebts.reduce((sum, d) => sum + d.monthlyPayment, 0);
