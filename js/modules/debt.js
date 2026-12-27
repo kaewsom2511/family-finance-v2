@@ -604,6 +604,38 @@ window.DebtModule = {
       // ค่างวดจากสัญญาผ่อนชำระที่ผูกกับบัตรแต่ละใบและอยู่ในรอบบิลที่เลือก
       const allDebts = this.getDebts();
       const currentCycleYm = `${selYear}-${String(selMonth).padStart(2, '0')}`;
+
+      // รายการซื้อเต็มก้อนที่ถูกแบ่งชำระเป็นสัญญาผ่อนแล้ว → ซ่อนจากรอบบิล (แสดงเป็นค่างวดรายเดือนแทน)
+      // 1) รายการเปิดสัญญาที่บันทึกผ่านประเภท "หนี้สิน" (debtOpening)
+      // 2) สัญญาที่เพิ่มเองในหน้าหนี้สิน: จับคู่รายการซื้อด้วย บัตรเดียวกัน + ยอดเท่ากับยอดหนี้เต็ม + วันที่ใกล้วันเริ่ม/ชื่อตรงกัน
+      const normTxt = (v) => String(v || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      const openingTxIds = new Set();
+      allTx.forEach(t => { if (t && t.debtOpening && t.id) openingTxIds.add(t.id); });
+      allDebts.forEach(d => {
+        if (!d) return;
+        const totalDebt = parseFloat(d.totalDebt) || 0;
+        if (totalDebt <= 0) return;
+        if (allTx.some(t => t && t.debtOpening && t.contractId && t.contractId === d.id)) return;
+        const debtCard = cards.find(c => isTxMatchCard({ account: d.accountName, accountName: d.accountName }, c));
+        if (!debtCard) return;
+        const dName = normTxt(d.name);
+        const dStart = String(d.startDate || '').slice(0, 10);
+        const startMs = /^\d{4}-\d{2}-\d{2}$/.test(dStart) ? new Date(dStart + 'T00:00:00').getTime() : NaN;
+        allTx.forEach(t => {
+          if (!t || !t.id || openingTxIds.has(t.id) || t.debtOpening) return;
+          if (t.type && t.type !== 'รายจ่าย' && t.type !== 'บิล') return;
+          if (!isTxMatchCard(t, debtCard)) return;
+          if (Math.abs((parseFloat(t.amount) || 0) - totalDebt) > 1) return;
+          const rawDate = String(t.date || '').trim();
+          if (!/^\d{4}-\d{2}-\d{2}/.test(rawDate)) return;
+          const txMs = new Date(rawDate.slice(0, 10) + 'T00:00:00').getTime();
+          const dateNear = !isNaN(startMs) && Math.abs(txMs - startMs) <= 14 * 86400000;
+          const txDesc = normTxt([t.detail, t.desc, t.description].filter(Boolean).join(' '));
+          const nameHit = !!(dName && txDesc && (txDesc.includes(dName) || dName.includes(txDesc)));
+          if (dateNear || nameHit) openingTxIds.add(t.id);
+        });
+      });
+
       const getCardInstallments = (card) => {
         const rows = [];
         let total = 0;
@@ -612,9 +644,21 @@ window.DebtModule = {
           const isDebtMatchCard = isTxMatchCard({ account: d.accountName, accountName: d.accountName }, card);
           if (!isDebtMatchCard) return;
 
-          // ตรวจสอบช่วงเวลาผ่อนชำระ (startDate ถึง endDate)
+          // ตรวจสอบช่วงเวลาผ่อนชำระ (startDate ถึง endDate) — ถ้าไม่กรอก endDate ให้คำนวณจากจำนวนงวด
           const startYm = (d.startDate || '').slice(0, 7);
-          const endYm = (d.endDate || '').slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(startYm)) return;
+          let endYm = (d.endDate || '').slice(0, 7);
+          if (!/^\d{4}-\d{2}$/.test(endYm)) {
+            const sY = parseInt(startYm.slice(0, 4), 10);
+            const sM = parseInt(startYm.slice(5, 7), 10);
+            const terms = parseInt(d.totalMonths, 10) || 0;
+            if (terms > 0) {
+              const eIdx = (sM - 1) + (terms - 1);
+              endYm = `${sY + Math.floor(eIdx / 12)}-${String((eIdx % 12) + 1).padStart(2, '0')}`;
+            } else {
+              endYm = startYm;
+            }
+          }
 
           if (currentCycleYm >= startYm && currentCycleYm <= endYm) {
             // คำนวณลำดับงวดปัจจุบัน (เช่น งวดที่ 1/6)
@@ -677,7 +721,7 @@ window.DebtModule = {
       };
 
       const cardStats = cards.map((c, idx) => {
-        const txs = allTx.filter(t => isTxMatchCard(t, c) && t.date >= startCycleDate && t.date <= endCycleDate);
+        const txs = allTx.filter(t => isTxMatchCard(t, c) && !openingTxIds.has(t.id) && !(t.type === 'หนี้สิน' && t.contractId) && t.date >= startCycleDate && t.date <= endCycleDate);
         const usedAmt = txs.reduce((sum, t) => sum + (t.type === 'รายจ่าย' || t.type === 'บิล' || t.type === 'หนี้สิน' ? Number(t.amount || 0) : -Number(t.amount || 0)), 0);
         const inst = getCardInstallments(c);
         const netUsed = Math.max(0, usedAmt + inst.total);
@@ -700,7 +744,7 @@ window.DebtModule = {
       const totalUtilPct = totalLimitAllCards > 0 ? ((totalDebtAllCards / totalLimitAllCards) * 100).toFixed(1) : '0.0';
 
       // 1. ดึงรายการรูดใช้จ่ายปกติ (ไม่รวมยอดหนี้สินก้อนใหญ่)
-      let activeTxs = allTx.filter(t => isTxMatchCard(t, curCard) && t.type !== 'หนี้สิน' && t.date >= startCycleDate && t.date <= endCycleDate);
+      let activeTxs = allTx.filter(t => isTxMatchCard(t, curCard) && t.type !== 'หนี้สิน' && !openingTxIds.has(t.id) && t.date >= startCycleDate && t.date <= endCycleDate);
 
       // 2. ดึงค่างวดจากสัญญาผ่อนชำระ (Debts) ที่ตรงกับบัตรใบนี้และอยู่ในช่วงรอบบิล
       const curInstallments = getCardInstallments(curCard);
