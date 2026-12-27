@@ -353,6 +353,77 @@ const BillModule = {
     return `${y}-${this.pad(m1)}-${this.pad(day)}`;
   },
 
+  // บัตรเครดิต: รอบบิลเดือนไหนไม่มีการใช้จ่าย (และไม่มีค่างวดผ่อนชำระ) = ไม่มีบิลรอบนั้น ไม่ต้องเตือน
+  cardCycleHasBill(schedule, occIso) {
+    if (!schedule || schedule.source !== 'card') return true;
+    const p = this.parseIso(occIso);
+    if (!p) return true;
+    const sDay = parseInt(schedule.statementDay, 10) || 0;
+    const dDay = parseInt(schedule.anchorDay, 10) || p.d;
+    // เดือนของรอบบิล = เดือนของวันครบกำหนด (ถ้าวันครบไม่เกินวันตัดรอบ = เป็นบิลของรอบเดือนก่อนหน้า)
+    let cy = p.y, cm = p.m;
+    if (sDay && dDay <= sDay) { cm -= 1; if (cm === 0) { cm = 12; cy -= 1; } }
+    if (!sDay) return true;
+    const cycleEnd = `${cy}-${this.pad(cm)}-${this.pad(Math.min(sDay, this.daysInMonth(cy, cm)))}`;
+    const prevMonth = cm - 1;
+    const py = prevMonth === 0 ? cy - 1 : cy;
+    const pm = prevMonth === 0 ? 12 : prevMonth;
+    const cycleStart = `${py}-${this.pad(pm)}-${this.pad(Math.min(sDay + 1, this.daysInMonth(py, pm)))}`;
+
+    const names = (schedule.matchNames || []).map((n) => this.normText(n)).filter(Boolean);
+    const isCardTx = (t) => {
+      if (!t) return false;
+      if (t.accountId && schedule.cardId && t.accountId === schedule.cardId) return true;
+      const acc = this.normText(t.account || t.accountName || '');
+      return !!acc && names.some((n) => acc.includes(n));
+    };
+    let usage = 0;
+    this.getTransactions().forEach((t) => {
+      if (!isCardTx(t)) return;
+      const date = String(t.date || '').slice(0, 10);
+      if (!date || date < cycleStart || date > cycleEnd) return;
+      if (String(t.category || '').trim() === 'จ่ายบัตรเครดิต') return;
+      const type = String(t.type || '').trim();
+      const amt = parseFloat(t.amount) || 0;
+      if (type === 'รายจ่าย' || type === 'บิล' || type === 'หนี้สิน') usage += amt;
+      else if (type === 'รายรับ' || type === 'เงินคืน') usage -= amt;
+    });
+    if (usage > 0.005) return true;
+    return this.cardHasActiveInstallment(schedule, cy, cm);
+  },
+
+  cardHasActiveInstallment(schedule, cy, cm) {
+    try {
+      const key = (typeof DebtModule !== 'undefined' && DebtModule.getUserContext && DebtModule.getUserContext()?.storageKey) || 'family-finance:debt-plans';
+      const raw = localStorage.getItem(key);
+      if (!raw) return false;
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) return false;
+      const names = (schedule.matchNames || []).map((n) => this.normText(n)).filter(Boolean);
+      const cycleIdx = cy * 12 + (cm - 1);
+      return list.some((d) => {
+        if (!d || d.isClosed) return false;
+        const acc = this.normText(d.accountName || '');
+        if (!acc || !names.some((n) => acc.includes(n))) return false;
+        const terms = parseInt(d.totalMonths, 10) || 0;
+        const startYm = String(d.startDate || '').slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(startYm)) return false;
+        let endYm = String(d.endDate || '').slice(0, 7);
+        if (!/^\d{4}-\d{2}$/.test(endYm)) {
+          if (terms <= 0) return false;
+          const si = parseInt(startYm.slice(0, 4), 10) * 12 + (parseInt(startYm.slice(5, 7), 10) - 1);
+          const ei = si + terms - 1;
+          endYm = `${Math.floor(ei / 12)}-${this.pad((ei % 12) + 1)}`;
+        }
+        const sIdx = parseInt(startYm.slice(0, 4), 10) * 12 + (parseInt(startYm.slice(5, 7), 10) - 1);
+        const eIdx = parseInt(endYm.slice(0, 4), 10) * 12 + (parseInt(endYm.slice(5, 7), 10) - 1);
+        return cycleIdx >= sIdx && cycleIdx <= eIdx;
+      });
+    } catch (e) {
+      return false;
+    }
+  },
+
   // คืนสถานะรอบถัดไปของบิลหนึ่งรายการเทียบกับวันนี้
   dueState(schedule, todayIso) {
     const today = todayIso || this.todayIso();
@@ -389,14 +460,18 @@ const BillModule = {
     });
     const firstSettled = settled.indexOf(true);
 
+    // บัตรเครดิต: รอบที่ไม่มีรายการใช้จ่าย/ค่างวด ไม่ต้องแสดงบิลเดือนนั้น
+    // (แต่ยังใช้ทุกรอบในการจับคู่การจ่าย เพื่อไม่ให้เงินที่จ่ายรอบอื่นไปนับรอบนี้)
+    const isBillable = (i) => schedule.source !== 'card' || this.cardCycleHasBill(schedule, occAll[i]);
+
     let unpaid;
     if (!payDates.length) {
       // บิลที่ยังไม่เคยมีประวัติจ่าย: เริ่มนับจากวันนี้เป็นต้นไป ห้ามบอกว่าเป็นหนี้ค้างย้อนหลัง
-      unpaid = occAll.filter((o) => o >= today && inEval(o));
+      unpaid = occAll.filter((o, i) => o >= today && inEval(o) && isBillable(i));
     } else if (firstSettled === -1) {
-      unpaid = occAll.filter((o, i) => !settled[i] && o > lastPaid && inEval(o));
+      unpaid = occAll.filter((o, i) => !settled[i] && o > lastPaid && inEval(o) && isBillable(i));
     } else {
-      unpaid = occAll.filter((o, i) => !settled[i] && i >= firstSettled && inEval(o));
+      unpaid = occAll.filter((o, i) => !settled[i] && i >= firstSettled && inEval(o) && isBillable(i));
     }
     const nextDue = unpaid.length ? unpaid[0] : null;
     const days = nextDue ? this.daysBetween(today, nextDue) : null;
