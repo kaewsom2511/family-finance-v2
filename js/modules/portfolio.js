@@ -1478,6 +1478,11 @@ var PortfolioModule = {
       const navItem = e.target.closest('a, li, button, .nav-item');
       if (!navItem) return;
 
+      // ลิงก์ไปหน้าอื่น (เช่น calculator.html) ปล่อยให้ browser นำทางตามปกติ
+      const anchor = e.target.closest('a');
+      const href = anchor ? (anchor.getAttribute('href') || '').trim() : '';
+      if (href && !href.startsWith('#') && !/^javascript:/i.test(href) && !/^portfolio\.html(?:[?#]|$)/i.test(href)) return;
+
       const txt = (navItem.textContent || '').trim();
 
       if (txt.includes('คำนวณต้นทุนถัวเฉลี่ย')) {
