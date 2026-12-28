@@ -148,6 +148,11 @@
               <span class="sidebar-icon">📅</span> สรุปรายเดือน รายปี
             </a>
           </li>
+          <li>
+            <a href="javascript:void(0)" onclick="window.BackupModule.openBackupModal()" class="sidebar-link">
+              <span class="sidebar-icon">📦</span> สำรอง / กู้คืนข้อมูลรวม
+            </a>
+          </li>
         </ul>
       </div>
 
@@ -157,6 +162,11 @@
           <li>
             <a href="cashflow.html#banking" class="sidebar-link">
               <span class="sidebar-icon">🏦</span> บัญชีเงินฝาก
+            </a>
+          </li>
+          <li>
+            <a href="cashflow.html#wealth" class="sidebar-link">
+              <span class="sidebar-icon">💎</span> ภาพรวมการออม & ลงทุน
             </a>
           </li>
 
@@ -172,6 +182,8 @@
               <a href="portfolio.html#returns" class="nav-sub-item">📈 รายงานผลตอบแทน</a>
               <a href="portfolio.html#dividends" class="nav-sub-item">💵 ปันผลจริงรายตัว</a>
               <a href="portfolio.html#technical" class="nav-sub-item">🕯️ กราฟเทคนิค</a>
+              <a href="portfolio.html#plan" class="nav-sub-item">🎯 วางแผนปันผล</a>
+              <a href="portfolio.html#allocation" class="nav-sub-item">🧩 สัดส่วนการลงทุน</a>
               <a href="price-center.html" class="nav-sub-item">💹 ศูนย์ราคา · ทะเบียนทั้งตลาด</a>
               <a href="dividend-center.html" class="nav-sub-item">🪙 ศูนย์ปันผล</a>
             </div>
@@ -188,17 +200,17 @@
       <div>
         <div class="menu-group-title">เครื่องมือคำนวณ</div>
         <ul class="sidebar-menu">
-          <!-- Accordion: เครื่องมือคำนวณ (เปิดค้างไว้เสมอสำหรับหน้านี้) -->
+          <!-- Accordion: เครื่องมือคำนวณ -->
           <li class="nav-group open" id="group-calc">
             <button type="button" class="nav-group-header" onclick="toggleNavGroup('group-calc')">
               <span class="sidebar-icon">🧮</span> เครื่องมือคำนวณ
               <span class="arrow-indicator">▾</span>
             </button>
             <div class="nav-sub-items">
-              <a href="tax.html" class="nav-sub-item active" id="subnav-calc-tax">📄 คำนวณภาษี</a>
-  <a href="average.html" class="nav-sub-item" id="subnav-calc-average">⚖️ คำนวณต้นทุนถัวเฉลี่ย</a>
-  <a href="calculator.html?type=retirement" class="nav-sub-item" id="subnav-calc-retire">🎯 วางแผนเกษียณ / DCA</a>
-  <a href="calculator.html?type=loan" class="nav-sub-item" id="subnav-calc-loan">📉 ดอกเบี้ยกู้ / ผ่อนบ้าน</a>
+              <a href="tax.html" class="nav-sub-item" id="subnav-calc-tax">📄 คำนวณภาษี</a>
+              <a href="average.html" class="nav-sub-item" id="subnav-calc-average">⚖️ คำนวณต้นทุนถัวเฉลี่ย</a>
+              <a href="calculator.html?type=retirement" class="nav-sub-item" id="subnav-calc-retire">🎯 วางแผนเกษียณ / DCA</a>
+              <a href="calculator.html?type=loan" class="nav-sub-item" id="subnav-calc-loan">📉 ดอกเบี้ยกู้ / ผ่อนบ้าน</a>
             </div>
           </li>
         </ul>
@@ -415,6 +427,7 @@
   <script src="js/modules/value-history.js?v=20261228a"></script>
   <script src="js/modules/performance-sheet.js?v=20261228a"></script>
   <script src="js/modules/dividend-planner.js?v=20261228a"></script>
+  <script src="js/modules/backup.js"></script>
   <script>
     // สลับเปิด-ปิด กลุ่มเมนูย่อย Accordion
     function toggleNavGroup(groupId) {
