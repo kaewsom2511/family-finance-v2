@@ -5215,8 +5215,8 @@ this.openAssetModal(holding.symbol, { reopen: true });
   }
 };
 
-// cashflow.html โหลดโมดูลนี้เพียงเพื่อดึงข้อมูลพอร์ตไปสรุป จึงต้องไม่ auto-render ทับหน้าจอ
-if (window.__WEALTHPORT_EMBED !== 'cashflow') {
+// หน้าอื่น (cashflow / calculator) โหลดโมดูลนี้เพียงเพื่อใช้ข้อมูล/ฟังก์ชัน จึงต้องไม่ auto-render ทับหน้าจอ
+if (!window.__WEALTHPORT_EMBED) {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => PortfolioModule.init());
   } else {

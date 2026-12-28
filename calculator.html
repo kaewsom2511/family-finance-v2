@@ -279,13 +279,17 @@
         </div>
       </section>
 
-      <!-- TAB 2: วางแผนเกษียณ & DCA (Retirement Planner) -->
+      <!-- TAB 2: วางแผนเกษียณ & DCA (ขั้นที่ 1 · ระยะสะสม) -->
       <section id="section-retirement" class="calc-section" style="display: none;">
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;">
           <div style="background: var(--amber-soft); color: var(--warn); width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; border-radius: 10px; font-size: 22px;">🎯</div>
-          <div>
-            <div style="font-size: 11px; text-transform: uppercase; color: var(--txt-muted); font-weight: 700; letter-spacing: 0.5px;">COMPOUND INTEREST & RETIREMENT</div>
-            <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--txt-strong);">จำลองการเติบโตแบบทบต้น & วางแผนเกษียณ (DCA)</h1>
+          <div style="flex: 1; min-width: 260px;">
+            <div style="font-size: 11px; text-transform: uppercase; color: var(--txt-muted); font-weight: 700; letter-spacing: 0.5px;">STEP 1 · ACCUMULATION · COMPOUND INTEREST & DCA</div>
+            <h1 style="margin: 0; font-size: 22px; font-weight: 800; color: var(--txt-strong);">วางแผนเกษียณ / DCA — ระยะสะสมเงินต้น</h1>
+            <div style="font-size: 12.5px; color: var(--txt-muted); margin-top: 4px;">
+              ขั้นที่ 1 ระยะสะสม: ดูลูกโตของเงินตั้งต้น + DCA จนถึงปีเกษียณ แล้วเทียบกับเงินต้นเป้าหมายจากขั้นที่ 2
+              <a href="portfolio.html#plan" style="color: var(--accent); font-weight: 700; text-decoration: none;">→ ขั้นที่ 2 วางแผนปันผล (ระยะใช้เงิน)</a>
+            </div>
           </div>
         </div>
 
@@ -294,8 +298,12 @@
             <div>
               <div style="display: flex; flex-direction: column; gap: 14px;">
                 <div>
-                  <label class="form-label">เงินลงทุนเริ่มต้น (฿)</label>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                    <label class="form-label" style="margin-bottom: 0;">เงินลงทุนเริ่มต้น (฿)</label>
+                    <button type="button" id="btn-dca-pull-portfolio" style="background: var(--inset); border: 1px solid var(--line-2); color: var(--accent-3); padding: 3px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer;">↻ ดึงจากพอร์ตจริง</button>
+                  </div>
                   <input type="number" id="dca-initial-fund" class="form-control" value="1000000" placeholder="0.00">
+                  <div id="dca-portfolio-note" style="font-size: 11.5px; color: var(--txt-muted); margin-top: 4px; display: none;"></div>
                 </div>
                 <div>
                   <label class="form-label">เงินออม DCA เพิ่มเติมต่อเดือน (฿)</label>
@@ -306,8 +314,12 @@
                   <input type="number" id="dca-years" class="form-control" value="15" placeholder="15">
                 </div>
                 <div>
-                  <label class="form-label">ผลตอบแทนเฉลี่ยต่อปีที่คาดหวัง (%)</label>
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px;">
+                    <label class="form-label" style="margin-bottom: 0;">ผลตอบแทนเฉลี่ยต่อปีที่คาดหวัง (%)</label>
+                    <button type="button" id="btn-dca-pull-return" style="background: var(--inset); border: 1px solid var(--line-2); color: var(--accent-3); padding: 3px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 700; cursor: pointer;">↻ ใช้ผลตอบแทนจริง</button>
+                  </div>
                   <input type="number" id="dca-return-rate" class="form-control" value="8" step="0.5" placeholder="8">
+                  <div id="dca-return-note" style="font-size: 11.5px; color: var(--txt-muted); margin-top: 4px; display: none;"></div>
                 </div>
                 <button type="button" class="btn-calc" onclick="calculateDCA()">จำลองพอร์ตเกษียณ</button>
               </div>
@@ -327,8 +339,12 @@
                 <span style="font-size: 14px; font-weight: 800; color: var(--txt-strong);">มูลค่าพอร์ตรวมสุทธิ:</span>
                 <span id="res-dca-grand-total" style="font-size: 26px; font-weight: 900; color: var(--accent);">฿10,963,892.42</span>
               </div>
-              <div style="font-size: 12px; color: var(--txt-muted); font-weight: 600;">
-                💵 หากถอนปันผลใช้หลังเกษียณปีละ 4% จะมีเงินใช้เฉลี่ย: <strong id="res-dca-monthly-passive" style="color: var(--up);">฿36,546 / เดือน</strong> โดยเงินต้นยังคงอยู่
+
+              <div style="border-top: 1px dashed var(--line-2); padding-top: 12px; margin-top: 2px;">
+                <div style="font-size: 12px; font-weight: 700; color: var(--txt-muted); text-transform: uppercase;">🎯 เทียบกับเงินต้นเป้าหมายจาก "วางแผนปันผล" (ขั้นที่ 2)</div>
+                <div id="res-dca-target-capital" style="font-size: 22px; font-weight: 900; color: var(--txt-strong); margin-top: 2px;">—</div>
+                <div id="res-dca-target-meta" style="font-size: 11.5px; color: var(--txt-muted); margin-top: 2px;">—</div>
+                <div id="res-dca-target-status" style="font-size: 12.5px; font-weight: 700; color: var(--txt-mid); margin-top: 8px; line-height: 1.5;">—</div>
               </div>
             </div>
           </div>
@@ -391,6 +407,14 @@
     </main>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase.js"></script>
+  <!-- โหลดโมดูลพอร์ตแบบ embed (ไม่ auto-render) เพื่อดึงมูลค่าพอร์ตจริง + ผลตอบแทนจริง + เป้าหมายแผนปันผล -->
+  <script>window.__WEALTHPORT_EMBED = 'calculator';</script>
+  <script src="js/modules/portfolio.js?v=20261228b"></script>
+  <script src="js/modules/value-history.js?v=20261228a"></script>
+  <script src="js/modules/performance-sheet.js?v=20261228a"></script>
+  <script src="js/modules/dividend-planner.js?v=20261228a"></script>
   <script>
     // สลับเปิด-ปิด กลุ่มเมนูย่อย Accordion
     function toggleNavGroup(groupId) {
@@ -465,31 +489,218 @@
       document.getElementById('res-tax-effective-rate').textContent = income > 0 ? ((tax / income) * 100).toFixed(2) + '%' : '0%';
     }
 
-    // 2. ฟังก์ชันจำลอง DCA เกษียณ
+    // 2. ฟังก์ชันจำลอง DCA เกษียณ (ขั้นที่ 1 · ระยะสะสม)
+    const RETIRE_PLAN_KEY = 'family-finance:retirement-plan:v1';
+
+    function futureValueAt(initial, monthly, ratePct, months) {
+      const r = (ratePct / 100) / 12;
+      const n = Math.max(0, Math.round(months));
+      let v = initial * Math.pow(1 + r, n);
+      if (Math.abs(r) > 1e-9) v += monthly * ((Math.pow(1 + r, n) - 1) / r);
+      else v += monthly * n;
+      return v;
+    }
+
+    function formatYearsMonths(yearsFloat) {
+      const totalM = Math.max(1, Math.ceil(yearsFloat * 12 - 1e-6));
+      const y = Math.floor(totalM / 12), m = totalM % 12;
+      if (y > 0 && m > 0) return `${y} ปี ${m} เดือน`;
+      if (y > 0) return `${y} ปี`;
+      return `${m} เดือน`;
+    }
+
+    function saveRetirementPlan() {
+      try {
+        const initial = parseFloat(document.getElementById('dca-initial-fund').value) || 0;
+        const monthly = parseFloat(document.getElementById('dca-monthly-saving').value) || 0;
+        const years = parseInt(document.getElementById('dca-years').value, 10) || 0;
+        const rate = parseFloat(document.getElementById('dca-return-rate').value) || 0;
+        localStorage.setItem(RETIRE_PLAN_KEY, JSON.stringify({ initial, monthly, years, rate, savedAt: new Date().toISOString() }));
+      } catch (e) {}
+    }
+
+    function showDcaNote(id, text) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text || '';
+      el.style.display = text ? 'block' : 'none';
+    }
+
+    // มูลค่าพอร์ตรวมทุกพอร์ต (บาท) จากข้อมูลพอร์ตจริง
+    function getPortfolioMarketValue() {
+      try {
+        if (typeof getPortfolioDataHelper === 'function' && typeof PortfolioModule !== 'undefined' && typeof PortfolioModule.calculatePortfolioDetail === 'function') {
+          const summary = PortfolioModule.calculatePortfolioDetail(getPortfolioDataHelper(), 'ALL');
+          const v = Number(summary && summary.marketValue) || 0;
+          return v > 0 ? v : 0;
+        }
+      } catch (e) {}
+      return 0;
+    }
+
+    function pullPortfolioValue() {
+      const v = getPortfolioMarketValue();
+      if (!(v > 0)) {
+        showDcaNote('dca-portfolio-note', 'ไม่พบมูลค่าพอร์ตปัจจุบัน — ตรวจสอบว่ามีรายการถือครองในหน้าพอร์ตการลงทุน');
+        return false;
+      }
+      document.getElementById('dca-initial-fund').value = Math.round(v * 100) / 100;
+      showDcaNote('dca-portfolio-note', `ดึงจากพอร์ตจริง: ${formatBaht(v)} (ทุกพอร์ต · ราคาล่าสุดในแอป)`);
+      return true;
+    }
+
+    // ผลตอบแทนจริงจากรายงานผลตอบแทนสะสม (ทบต้นรายเดือน ไม่รวมเงินปันผล) แปลงเป็น % ต่อปี
+    function getActualAnnualReturn() {
+      try {
+        if (typeof PerformanceSheetService === 'undefined' || typeof ValueHistoryService === 'undefined' || typeof getPortfolioDataHelper !== 'function') return null;
+        const data = getPortfolioDataHelper();
+        const trades = (data && data.trades) || [];
+        if (!trades.length) return null;
+        const portMap = {};
+        ((data && data.portfolios) || []).forEach(p => { const id = p.id || p.portfolioId; if (id) portMap[id] = p.name || p.portfolioName || id; });
+        let liveFx = 33.49;
+        try { liveFx = Number(JSON.parse(localStorage.getItem('wealthport:latest-usd-thb') || '{}').rate) || 33.49; } catch (e) {}
+        const state = PerformanceSheetService.compute({
+          trades, allTrades: trades, portfolioId: 'ALL', portLabel: 'ทุกพอร์ตการลงทุน',
+          classify: (t) => PortfolioModule.detectAssetType(t.symbol || t.ticker || '', t.assetType, portMap[t.portfolioId] || ''),
+          liveFx
+        });
+        if (!state || state.empty || state.cumulative == null || !state.firstKey || !state.today) return null;
+        const startMs = Date.parse(state.firstKey + '-01');
+        const endMs = Date.parse(state.today);
+        const days = (endMs - startMs) / 86400000;
+        if (!(days > 30)) return null;
+        const cum = Number(state.cumulative);
+        const annual = (Math.pow(1 + cum / 100, 365.25 / days) - 1) * 100;
+        if (!isFinite(annual)) return null;
+        return { annual, cumulative: cum, firstKey: state.firstKey, today: state.today, estimated: !!state.cumulativeEstimated };
+      } catch (e) { return null; }
+    }
+
+    // เป้าหมายเงินต้นจากหน้าวางแผนปันผล (ขั้นที่ 2)
+    function getDividendPlanTarget() {
+      try {
+        if (typeof DividendPlannerModule === 'undefined' || typeof DividendPlannerModule.calculatePlan !== 'function') return null;
+        DividendPlannerModule.init();
+        const plan = DividendPlannerModule.calculatePlan();
+        const monthly = Number(DividendPlannerModule.targetMonthlyIncome) || 0;
+        const capital = Number(plan && plan.totalCapitalRequired) || 0;
+        if (!(monthly > 0) || !(capital > 0)) return null;
+        return { monthly, capital, netYield: Number(plan.weightedYieldTotal) || 0 };
+      } catch (e) { return null; }
+    }
+
+    function formatShortDate(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+      return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso || '');
+    }
+
+    function renderTargetComparison(initial, monthly, ratePct, years, totalAtYears) {
+      const capEl = document.getElementById('res-dca-target-capital');
+      const metaEl = document.getElementById('res-dca-target-meta');
+      const statusEl = document.getElementById('res-dca-target-status');
+      if (!capEl || !metaEl || !statusEl) return;
+
+      const target = getDividendPlanTarget();
+      if (!target) {
+        capEl.textContent = '— ยังไม่ได้ตั้งเป้า';
+        metaEl.textContent = 'ยังไม่มีเป้าหมายเงินปันผลจากขั้นที่ 2';
+        statusEl.style.color = 'var(--txt-muted)';
+        statusEl.innerHTML = 'ไปตั้งเป้าเงินใช้ต่อเดือนได้ที่ <a href="portfolio.html#plan" style="color: var(--accent); font-weight: 700;">วางแผนปันผล (ขั้นที่ 2)</a>';
+        return;
+      }
+
+      capEl.textContent = formatBaht(target.capital);
+      metaEl.textContent = `เป้าหมาย ฿${Number(target.monthly).toLocaleString('en-US')}/เดือน · yield สุทธิ ${target.netYield.toFixed(2)}%`;
+
+      let reachedAtMonths = null;
+      if (initial >= target.capital) {
+        reachedAtMonths = 0;
+      } else {
+        const maxMonths = 100 * 12;
+        for (let m = 1; m <= maxMonths; m++) {
+          if (futureValueAt(initial, monthly, ratePct, m) >= target.capital) { reachedAtMonths = m; break; }
+        }
+      }
+      const reachedAtYears = reachedAtMonths == null ? null : reachedAtMonths / 12;
+
+      if (reachedAtMonths === 0) {
+        statusEl.style.color = 'var(--up)';
+        statusEl.innerHTML = `✅ เงินตั้งต้นปัจจุบันถึงเป้าหมายแล้ว (เกิน ${formatBaht(initial - target.capital)})`;
+      } else if (totalAtYears >= target.capital) {
+        statusEl.style.color = 'var(--up)';
+        const reachedText = reachedAtYears != null ? `ถึงเป้าในปีที่ ${formatYearsMonths(reachedAtYears)} · ` : '';
+        statusEl.innerHTML = `✅ ถึงเป้าหมายภายใน ${years} ปี — ${reachedText}เกินเป้า ${formatBaht(totalAtYears - target.capital)}`;
+      } else {
+        statusEl.style.color = 'var(--down-2)';
+        const nextText = reachedAtYears != null
+          ? ` ถ้าออมต่อเนื่องตามแผนจะถึงเป้าในปีที่ ${formatYearsMonths(reachedAtYears)}`
+          : ' ไม่ถึงเป้าภายใน 100 ปี';
+        statusEl.innerHTML = `⚠️ ยังไม่ถึงเป้าหมายใน ${years} ปี — ขาด ${formatBaht(target.capital - totalAtYears)}.${nextText}`;
+      }
+    }
+
     function calculateDCA() {
       const initial = parseFloat(document.getElementById('dca-initial-fund').value) || 0;
       const monthly = parseFloat(document.getElementById('dca-monthly-saving').value) || 0;
-      const years = parseInt(document.getElementById('dca-years').value) || 0;
-      const rate = (parseFloat(document.getElementById('dca-return-rate').value) || 0) / 100;
+      const years = parseInt(document.getElementById('dca-years').value, 10) || 0;
+      const ratePct = parseFloat(document.getElementById('dca-return-rate').value) || 0;
 
-      const monthlyRate = rate / 12;
       const totalMonths = years * 12;
-      let total = initial * Math.pow(1 + monthlyRate, totalMonths);
-
-      if (monthlyRate > 0) {
-        total += monthly * ((Math.pow(1 + monthlyRate, totalMonths) - 1) / monthlyRate);
-      } else {
-        total += monthly * totalMonths;
-      }
-
+      const total = futureValueAt(initial, monthly, ratePct, totalMonths);
       const totalCost = initial + (monthly * totalMonths);
       const compoundGain = Math.max(0, total - totalCost);
-      const monthlyPassive = (total * 0.04) / 12;
 
       document.getElementById('res-dca-total-cost').textContent = formatBaht(totalCost);
       document.getElementById('res-dca-compound-gain').textContent = `+${formatBaht(compoundGain)}`;
       document.getElementById('res-dca-grand-total').textContent = formatBaht(total);
-      document.getElementById('res-dca-monthly-passive').textContent = `${formatBaht(monthlyPassive)} / เดือน`;
+
+      saveRetirementPlan();
+      renderTargetComparison(initial, monthly, ratePct, years, total);
+    }
+
+    function initRetirementPlanner() {
+      const ids = ['dca-initial-fund', 'dca-monthly-saving', 'dca-years', 'dca-return-rate'];
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(RETIRE_PLAN_KEY) || 'null'); } catch (e) {}
+      if (saved && typeof saved === 'object') {
+        const map = { 'dca-initial-fund': saved.initial, 'dca-monthly-saving': saved.monthly, 'dca-years': saved.years, 'dca-return-rate': saved.rate };
+        ids.forEach(id => {
+          const el = document.getElementById(id);
+          if (el && map[id] !== undefined && map[id] !== null && map[id] !== '') el.value = map[id];
+        });
+      } else {
+        // ครั้งแรก: ตั้งเงินต้นจากมูลค่าพอร์ตจริงอัตโนมัติ (ถ้ามีพอร์ต)
+        const v = getPortfolioMarketValue();
+        if (v > 0) {
+          document.getElementById('dca-initial-fund').value = Math.round(v * 100) / 100;
+          showDcaNote('dca-portfolio-note', `ดึงจากพอร์ตจริงอัตโนมัติ: ${formatBaht(v)} (ทุกพอร์ต · ราคาล่าสุดในแอป)`);
+        }
+      }
+
+      ids.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', saveRetirementPlan);
+      });
+
+      const btnPortfolio = document.getElementById('btn-dca-pull-portfolio');
+      if (btnPortfolio) btnPortfolio.onclick = () => {
+        if (pullPortfolioValue()) { saveRetirementPlan(); calculateDCA(); }
+      };
+
+      const btnReturn = document.getElementById('btn-dca-pull-return');
+      if (btnReturn) btnReturn.onclick = () => {
+        const r = getActualAnnualReturn();
+        if (!r) {
+          showDcaNote('dca-return-note', 'ยังไม่มีข้อมูลพอคำนวณผลตอบแทนจริง — เปิดหน้า "รายงานผลตอบแทน" ที่พอร์ตการลงทุนก่อน');
+          return;
+        }
+        const rateInput = document.getElementById('dca-return-rate');
+        rateInput.value = Math.round(r.annual * 10) / 10;
+        showDcaNote('dca-return-note', `ใช้ผลตอบแทนจริง: ทบต้นสะสม ${r.cumulative >= 0 ? '+' : ''}${r.cumulative.toFixed(2)}% (${formatShortDate(r.firstKey + '-01')} – ${formatShortDate(r.today)})${r.estimated ? ' ≈' : ''} → ${r.annual.toFixed(1)}%/ปี (ผลตอบแทนราคา ไม่รวมปันผล)`);
+        saveRetirementPlan();
+        calculateDCA();
+      };
     }
 
     // 3. ฟังก์ชันคำนวณเงินกู้ / ดอกเบี้ย
@@ -519,6 +730,7 @@
 
     // จัดการแท็บจาก URL Parameter หรือ Hash
     window.addEventListener('DOMContentLoaded', () => {
+      initRetirementPlanner();
       const urlParams = new URLSearchParams(window.location.search);
       const typeParam = urlParams.get('type');
       const hash = window.location.hash.replace('#', '');
@@ -532,7 +744,5 @@
       if (hash) switchCalcTab(hash);
     });
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase.js"></script>
 </body>
 </html>

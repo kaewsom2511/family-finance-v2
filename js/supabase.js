@@ -75,6 +75,7 @@ const DataScope = {
     'family-finance:pvd:v1',
     'family-finance:card-limits',
     'family-finance:debt-plans',
+    'family-finance:retirement-plan:v1',
     'family-finance:bill-schedules',
     'family-finance:debts-contracts:v1',
     'stock-trading-log:v3',

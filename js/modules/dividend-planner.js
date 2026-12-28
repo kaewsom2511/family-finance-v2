@@ -615,8 +615,12 @@ window.DividendPlannerModule = {
           <div style="display:flex; align-items:center; gap:12px;">
             <div style="background:var(--up-soft); color:var(--up-2); width:44px; height:44px; display:flex; align-items:center; justify-content:center; border-radius:10px; font-size:22px; flex-shrink:0;">🎯</div>
             <div>
-              <div style="font-size:11px; text-transform:uppercase; color:var(--txt-muted); font-weight:700; letter-spacing:0.5px;">3-PILLAR PASSIVE INCOME SIMULATOR</div>
-              <h1 style="margin:0; font-size:22px; font-weight:800; color:var(--txt-strong);">วางแผนเงินปันผลรายเดือน (3 เสาหลักสร้างกระแสเงินสด)</h1>
+              <div style="font-size:11px; text-transform:uppercase; color:var(--txt-muted); font-weight:700; letter-spacing:0.5px;">STEP 2 · WITHDRAWAL INCOME · 3-PILLAR SIMULATOR</div>
+              <h1 style="margin:0; font-size:22px; font-weight:800; color:var(--txt-strong);">วางแผนเงินปันผลรายเดือน (ระยะใช้เงินหลังเกษียณ · 3 เสาหลัก)</h1>
+              <div style="font-size:12.5px; color:var(--txt-muted); margin-top:4px;">
+                ขั้นที่ 2 ระยะใช้เงิน: แปลงเงินต้นเป็นกระแสเงินสดรายเดือน —
+                <a href="calculator.html?type=retirement" style="color:var(--accent); font-weight:700; text-decoration:none;">→ ขั้นที่ 1 วางแผนเกษียณ / DCA (ระยะสะสมเงินต้น)</a>
+              </div>
             </div>
           </div>
           
@@ -673,7 +677,7 @@ window.DividendPlannerModule = {
           <div style="background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px;">
             <div style="font-size:11.5px; color:var(--txt-muted); margin-bottom:6px; font-weight:600;">💼 เงินต้นรวมที่ต้องใช้ (Total Capital)</div>
             <div style="font-size:22px; font-weight:900; color:var(--txt-strong);">${this.formatBaht(plan.totalCapitalRequired)}</div>
-            <div style="font-size:11.5px; color:var(--txt-muted); margin-top:6px;">Yield เฉลี่ยสุทธิ: <strong>${plan.weightedYieldTotal.toFixed(2)}%</strong></div>
+            <div style="font-size:11.5px; color:var(--txt-muted); margin-top:6px;">Yield เฉลี่ยสุทธิ: <strong>${plan.weightedYieldTotal.toFixed(2)}%</strong> · เงินต้นเป้าหมายของขั้นที่ 1 (วางแผนเกษียณ / DCA)</div>
           </div>
           <div style="background:var(--panel); border:1px solid var(--up-line); border-radius:12px; padding:18px;">
             <div style="font-size:11.5px; color:var(--up-6); margin-bottom:6px; font-weight:600;">💵 ปันผลรับสุทธิเฉลี่ย (Net / Month)</div>
